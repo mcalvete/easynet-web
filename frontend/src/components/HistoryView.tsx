@@ -66,11 +66,36 @@ export function HistoryView({ language }: { language: Language }) {
         trigger: 'axis',
         confine: true,
         extraCssText: 'max-width: min(320px, calc(100vw - 32px)); white-space: normal;',
+        formatter: (params: unknown) => {
+          const list = (Array.isArray(params) ? params : [params]) as Array<{
+            axisValue?: number;
+            marker?: string;
+            seriesName?: string;
+            value?: [number, number | null];
+          }>;
+          const minute = Math.round(Number(list[0]?.axisValue));
+          const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+          const values = list
+            .map((item) => {
+              const value = item.value?.[1];
+              return value === null || value === undefined
+                ? null
+                : `${item.marker ?? ''}${item.seriesName}: ${value.toFixed(2)} kW`;
+            })
+            .filter(Boolean);
+          return `<strong>${time}</strong><br/>${values.join('<br/>')}`;
+        },
       },
       grid: { left: 46, right: 22, top: 24, bottom: 90 },
       xAxis: {
-        type: 'category',
-        data: daily.data?.map((point) => point.recorded_at.slice(11, 16)) ?? [],
+        type: 'value',
+        min: 0,
+        max: 1440,
+        interval: 180,
+        axisLabel: {
+          formatter: (value: number) =>
+            `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`,
+        },
       },
       yAxis: { type: 'value', name: 'kW' },
       dataZoom: [{ type: 'inside' }, { type: 'slider', height: 22, bottom: 34 }],
@@ -78,19 +103,34 @@ export function HistoryView({ language }: { language: Language }) {
         {
           type: 'line',
           name: t('electric'),
-          data: daily.data?.map((point) => point.electric_power_kw) ?? [],
+          data:
+            daily.data?.map((point) => [
+              Number(point.recorded_at.slice(11, 13)) * 60 +
+                Number(point.recorded_at.slice(14, 16)),
+              point.electric_power_kw,
+            ]) ?? [],
           showSymbol: false,
         },
         {
           type: 'line',
           name: t('heat'),
-          data: daily.data?.map((point) => point.heating_power_kw) ?? [],
+          data:
+            daily.data?.map((point) => [
+              Number(point.recorded_at.slice(11, 13)) * 60 +
+                Number(point.recorded_at.slice(14, 16)),
+              point.heating_power_kw,
+            ]) ?? [],
           showSymbol: false,
         },
         {
           type: 'line',
           name: t('coolingShort'),
-          data: daily.data?.map((point) => point.cooling_power_kw) ?? [],
+          data:
+            daily.data?.map((point) => [
+              Number(point.recorded_at.slice(11, 13)) * 60 +
+                Number(point.recorded_at.slice(14, 16)),
+              point.cooling_power_kw,
+            ]) ?? [],
           showSymbol: false,
         },
       ],
