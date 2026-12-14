@@ -1,0 +1,14 @@
+frontend/src/components/HistoryView.tsx
+  h_bea9d369a75f76 69-87,91-98,106-111,117-122,128-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4c8a9c6ad6ae4768e811c86b49bddbd80b3d8876",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
