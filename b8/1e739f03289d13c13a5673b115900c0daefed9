@@ -1,0 +1,20 @@
+backend/easynet_web/easynet/settings.py
+  h_bea9d369a75f76 1,7,315-316,455-463,721,731,740-749
+backend/tests/test_equipment_settings.py
+  h_bea9d369a75f76 6,393-413
+frontend/src/components/SettingsView.tsx
+  h_bea9d369a75f76 17-25,61,84,97-179,195-197,230,247-254,271,278,295,365-366,371-376,378-390,439,701
+frontend/src/units.test.ts
+  h_bea9d369a75f76 3,10-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b81e739f03289d13c13a5673b115900c0daefed9",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
