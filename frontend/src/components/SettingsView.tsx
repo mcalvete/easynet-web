@@ -14,6 +14,15 @@ import { ConfigDialog } from './ConfigDialog';
 type Section = 'app' | 'system' | 'heating' | 'dhw' | 'cooling' | 'pool' | 'scheduling' | 'alarms';
 type Value = boolean | number;
 
+export function parseNumericInput(raw: string): number | null {
+  const normalized = raw.trim().replace(',', '.');
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized)) {
+    return null;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
 function PencilIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -49,7 +58,7 @@ function field(
   path.forEach((part) => {
     if (Array.isArray(value)) {
       const arrayIndex =
-        key.startsWith('heating.group_offsets.') ? Number(part) - 1 : Number(part);
+        key.includes('.group_offsets.') ? Number(part) - 1 : Number(part);
       value = value[arrayIndex];
     } else {
       value = (value as Record<string, unknown>)[part];
@@ -72,7 +81,7 @@ function formatChange(key: string, value: Value, language: Language): string {
       translate(language, 'combined'),
     ][Number(value)] ?? String(value);
   }
-  if (key.startsWith('heating.group_offsets.')) {
+  if (key.includes('.group_offsets.')) {
     const number = Number(value);
     return `${translate(language, 'level')} ${number > 0 ? '+' : ''}${number}`;
   }
@@ -83,6 +92,89 @@ function formatChange(key: string, value: Value, language: Language): string {
     return `${value.toFixed(1)} °C`;
   }
   return String(value);
+}
+
+function changeLabel(key: string, language: Language): string {
+  const t = (name: string) => translate(language, name);
+  const labels: Record<string, string> = {
+    'system.mode': t('powered'),
+    'system.program': t('programMode'),
+    'heating.enabled': `${t('heating')} · ${t('enabled')}`,
+    'heating.cutoff_c': `${t('heating')} · ${t('heatingCutoff')}`,
+    'heating.delta_c': `${t('heating')} · ${t('startDelta')}`,
+    'dhw.enabled': `${t('dhw')} · ${t('enabled')}`,
+    'dhw.setpoint_c': `${t('dhw')} · ${t('setpoint')}`,
+    'dhw.delta_c': `${t('dhw')} · ${t('startDelta')}`,
+    'dhw.htr_setpoint_c': `${t('dhw')} · ${t('htrSetpoint')}`,
+    'dhw.legionella.enabled': `${t('legionellaProtection')} · ${t('enabled')}`,
+    'dhw.legionella.hour': `${t('legionellaProtection')} · ${t('hour')}`,
+    'dhw.legionella.minute': `${t('legionellaProtection')} · ${t('minute')}`,
+    'cooling.enabled': `${t('cooling')} · ${t('enabled')}`,
+    'cooling.active_cutoff_c': `${t('cooling')} · ${t('activeCoolingCutoff')}`,
+    'cooling.passive_cutoff_c': `${t('cooling')} · ${t('passiveCoolingCutoff')}`,
+    'cooling.delta_c': `${t('cooling')} · ${t('startDelta')}`,
+    'pool.enabled': `${t('pool')} · ${t('enabled')}`,
+    'pool.setpoint_c': `${t('pool')} · ${t('setpoint')}`,
+    'pool.delta_c': `${t('pool')} · ${t('startDelta')}`,
+    'pool.duration_minutes': `${t('pool')} · ${t('durationMinutes')}`,
+    'pool.winter_enabled': `${t('pool')} · ${t('winterSystem')}`,
+    'pool.summer_enabled': `${t('pool')} · ${t('summerSystem')}`,
+    'scheduling.pump_calendar': t('pumpCalendar'),
+    'scheduling.vacation_calendar': t('vacationCalendar'),
+    'scheduling.dhw_calendar': t('dhwCalendar'),
+    'scheduling.heating_calendar': t('heatingCalendar'),
+    'scheduling.cooling_calendar': t('coolingCalendar'),
+    'scheduling.recirculation_calendar': t('recirculationCalendar'),
+    'scheduling.night_mode_enabled': `${t('nightMode')} · ${t('enabled')}`,
+    'scheduling.night_start_hour': `${t('nightMode')} · ${t('startHour')}`,
+    'scheduling.night_start_minute': `${t('nightMode')} · ${t('startMinute')}`,
+    'scheduling.night_end_hour': `${t('nightMode')} · ${t('endHour')}`,
+    'scheduling.night_end_minute': `${t('nightMode')} · ${t('endMinute')}`,
+    'scheduling.night_compressor_offset_c': `${t('nightMode')} · ${t('compressorOffset')}`,
+    'scheduling.night_fan_enabled': `${t('nightMode')} · ${t('fanEnabled')}`,
+    'scheduling.night_fan_offset': `${t('nightMode')} · ${t('fanOffset')}`,
+    'scheduling.dst_enabled': `${t('daylightSaving')} · ${t('enabled')}`,
+    'scheduling.dst_offset_minutes': t('offsetMinutes'),
+    'scheduling.dst_start_week': t('startWeek'),
+    'scheduling.dst_start_weekday': t('startWeekday'),
+    'scheduling.dst_start_month': t('startMonth'),
+    'scheduling.dst_start_hour': t('startHour'),
+    'scheduling.dst_end_week': t('endWeek'),
+    'scheduling.dst_end_weekday': t('endWeekday'),
+    'scheduling.dst_end_month': t('endMonth'),
+    'scheduling.dst_end_hour': t('endHour'),
+    'scheduling.tariff_winter_enabled': t('winterSchedule'),
+    'scheduling.tariff_summer_enabled': t('summerSchedule'),
+    'scheduling.tariff_winter_day': t('winterStartDay'),
+    'scheduling.tariff_winter_month': t('winterStartMonth'),
+    'scheduling.tariff_summer_day': t('summerStartDay'),
+    'scheduling.tariff_summer_month': t('summerStartMonth'),
+    'scheduling.tariff_winter_dhw_peak': t('winterDhwPeak'),
+    'scheduling.tariff_winter_dhw_offpeak': t('winterDhwOffpeak'),
+    'scheduling.tariff_winter_heating_peak': t('winterHeatingPeak'),
+    'scheduling.tariff_winter_heating_offpeak': t('winterHeatingOffpeak'),
+    'scheduling.tariff_summer_dhw_peak': t('summerDhwPeak'),
+    'scheduling.tariff_summer_dhw_offpeak': t('summerDhwOffpeak'),
+    'scheduling.tariff_summer_heating_peak': t('summerHeatingPeak'),
+    'scheduling.tariff_summer_heating_offpeak': t('summerHeatingOffpeak'),
+  };
+  if (key in labels) return labels[key];
+  const group = key.match(/^(heating|cooling)\.group_offsets\.(\d+)$/);
+  if (group) return `${t(group[1])} · ${t('group')} ${group[2]}`;
+  const day = key.match(/^dhw\.legionella\.days\.(\d+)$/);
+  if (day) {
+    const weekdays = [
+      t('monday'),
+      t('tuesday'),
+      t('wednesday'),
+      t('thursday'),
+      t('friday'),
+      t('saturday'),
+      t('sunday'),
+    ];
+    return `${t('legionellaProtection')} · ${weekdays[Number(day[1])]}`;
+  }
+  return key;
 }
 
 export function SettingsView({
@@ -100,6 +192,9 @@ export function SettingsView({
   const [section, setSection] = useState<Section>(initialSection as Section);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, Value>>({});
+  const [numberDrafts, setNumberDrafts] = useState<
+    Record<string, { raw: string; minimum: number; maximum: number }>
+  >({});
   const [confirmation, setConfirmation] = useState<Record<string, Value> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -132,6 +227,7 @@ export function SettingsView({
   useEffect(() => {
     setSection(initialSection as Section);
     setDraft({});
+    setNumberDrafts({});
     setConfirmation(null);
     setEditing(false);
     setError('');
@@ -148,6 +244,14 @@ export function SettingsView({
       Object.entries(draft).filter(([key, value]) => field(settings.data!, key) !== value),
     );
   }, [draft, settings.data]);
+  const hasInvalidNumbers = Object.values(numberDrafts).some(({ raw, minimum, maximum }) => {
+    const number = parseNumericInput(raw);
+    return (
+      number == null ||
+      number < minimum ||
+      number > maximum
+    );
+  });
 
   const value = (key: string): Value =>
     key in draft ? draft[key] : field(settings.data as EquipmentSettings, key);
@@ -164,12 +268,14 @@ export function SettingsView({
 
   function startEditing() {
     setDraft({});
+    setNumberDrafts({});
     setError('');
     setEditing(true);
   }
 
   function cancelEditing() {
     setDraft({});
+    setNumberDrafts({});
     setConfirmation(null);
     setError('');
     setEditing(false);
@@ -186,6 +292,7 @@ export function SettingsView({
       });
       await settings.refetch();
       setDraft({});
+      setNumberDrafts({});
       setConfirmation(null);
       setEditing(false);
     } catch (reason) {
@@ -255,15 +362,32 @@ export function SettingsView({
       <span>{label}</span>
       <div className="settings-number">
         <input
-          type="number"
+          type="text"
+          inputMode={minimum < 0 ? 'text' : step >= 1 ? 'numeric' : 'decimal'}
           disabled={!editing}
           min={minimum}
           max={maximum}
           step={step}
-          value={Number(value(key))}
-          onChange={(event) =>
-            event.target.value === '' ? unset(key) : set(key, Number(event.target.value))
+          value={numberDrafts[key]?.raw ?? String(value(key))}
+          aria-invalid={
+            numberDrafts[key] !== undefined &&
+            (parseNumericInput(numberDrafts[key].raw) == null ||
+              Number(numberDrafts[key].raw.replace(',', '.')) < minimum ||
+              Number(numberDrafts[key].raw.replace(',', '.')) > maximum)
           }
+          onChange={(event) => {
+            const raw = event.target.value;
+            setNumberDrafts((current) => ({
+              ...current,
+              [key]: { raw, minimum, maximum },
+            }));
+            const number = parseNumericInput(raw);
+            if (number != null && number >= minimum && number <= maximum) {
+              set(key, number);
+            } else {
+              unset(key);
+            }
+          }}
         />
         {unit && <small>{unit}</small>}
       </div>
@@ -312,7 +436,7 @@ export function SettingsView({
               <button className="secondary" onClick={cancelEditing}>{t('cancel')}</button>
               <button
                 onClick={() => setConfirmation(changes)}
-                disabled={Object.keys(changes).length === 0}
+                disabled={Object.keys(changes).length === 0 || hasInvalidNumbers}
               >
                 {t('reviewChanges')}
               </button>
@@ -574,7 +698,7 @@ export function SettingsView({
             <p>{t('confirmEquipmentChangesHelp')}</p>
             <ul className="change-list">
               {Object.entries(confirmation).map(([key, after]) => (
-                <li key={key}><strong>{key}</strong><span>{formatChange(key, field(settings.data!, key), language)} → {formatChange(key, after, language)}</span></li>
+                <li key={key}><strong>{changeLabel(key, language)}</strong><span>{formatChange(key, field(settings.data!, key), language)} → {formatChange(key, after, language)}</span></li>
               ))}
             </ul>
             {error && <p className="form-error">{error}</p>}

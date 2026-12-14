@@ -1,9 +1,10 @@
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from easynet_web.database import Database
-from easynet_web.easynet.client import EasyNetClient
+from easynet_web.easynet.client import EasyNetClient, EasyNetError
 from easynet_web.easynet.decoder import parse_analog, parse_bool, parse_int16
 
 BlockValue = bool | int | float
@@ -311,7 +312,8 @@ class EquipmentSettingsService:
         if pool_available:
             official_blocks.update(await self._read_required_blocks(POOL_BLOCK_FIELDS))
         schedule_blocks = {
-            str(operation): await self.client.read_block(operation) for operation in SCHEDULE_BLOCKS
+            str(operation): await self._read_block_lines(operation)
+            for operation in SCHEDULE_BLOCKS
         }
         values: dict[str, BlockValue] = {}
         blocks = {str(operation): values for operation, values in official_blocks.items()} | {
@@ -450,7 +452,15 @@ class EquipmentSettingsService:
                 key: self._setting_from_snapshot(before_settings, key)
                 for key, _, _ in encoded
             }
-        except Exception as exc:
+        except SettingsValidationError:
+            self.database.record_equipment_change(
+                change_count=0,
+                success=False,
+                error="unavailable EasyNet setting",
+                snapshot={"requested": changes, "confirmed": confirm},
+            )
+            raise
+        except (EasyNetError, SettingsError, KeyError, TypeError, ValueError) as exc:
             error = SettingsApplyError(
                 "Could not read EasyNet settings before applying changes",
                 applied_keys=[],
@@ -708,7 +718,7 @@ class EquipmentSettingsService:
         for part in key.split("."):
             if isinstance(value, list):
                 index = int(part)
-                if "heating.group_offsets" in key:
+                if ".group_offsets." in key:
                     index -= 1
                 value = value[index]
             else:
@@ -718,7 +728,7 @@ class EquipmentSettingsService:
     async def _read_blocks(self, operations: tuple[int, ...]) -> dict[str, dict[str, str]]:
         result: dict[str, dict[str, str]] = {}
         for operation in operations:
-            lines = await self.client.read_block(operation)
+            lines = await self._read_block_lines(operation)
             values: dict[str, str] = {}
             for line in lines:
                 if "=" in line:
@@ -726,6 +736,16 @@ class EquipmentSettingsService:
                     values[key] = value
             result[str(operation)] = values
         return result
+
+    async def _read_block_lines(self, operation: int) -> list[str]:
+        for attempt in range(3):
+            try:
+                return await self.client.read_block(operation)
+            except EasyNetError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.2 * (attempt + 1))
+        raise EasyNetError(f"Easynet operation {operation} failed")
 
     async def _read_required_blocks(
         self, required: dict[int, tuple[str, ...]]

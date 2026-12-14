@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
+from easynet_web.easynet.client import EasyNetError
 from easynet_web.easynet.settings import (
     ALARM_RESET_REGISTER,
     OFFICIAL_BLOCK_FIELDS,
@@ -389,3 +390,24 @@ async def test_clock_sync_uses_official_sequence(service: Any) -> None:
         ("coil", 1512, True),
         ("register", 6649, 30),
     ]
+
+
+@pytest.mark.asyncio
+async def test_settings_block_read_retries_transient_easy_net_error(service: Any) -> None:
+    manager, client, _ = service
+    original = client.read_block
+    attempts = 0
+
+    async def flaky(operation: int) -> list[str]:
+        nonlocal attempts
+        if operation == 2105 and attempts < 2:
+            attempts += 1
+            raise EasyNetError("Easynet operation 2105 failed")
+        return await original(operation)
+
+    client.read_block = flaky  # type: ignore[method-assign]
+
+    result = await manager.read_settings()
+
+    assert attempts == 2
+    assert result["system"]["mode"] == 1
