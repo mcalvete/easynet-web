@@ -23,6 +23,7 @@ from easynet_web.easynet.decoder import (
     RegisterSet,
     decode_annual_energy,
     decode_current_month_energy,
+    decode_demand_snapshot,
     decode_state,
     parse_block,
     parse_bool,
@@ -68,6 +69,9 @@ class Collector:
                     raise EasyNetError("Easynet returned an empty serial number")
                 self.serial = serial
                 self.device_id = self.database.upsert_device(serial)
+            demands_block = await self.client.read_block(BLOCK_DEMANDS)
+            demand_snapshot = decode_demand_snapshot(demands_block)
+            self.database.save_demand_snapshot(self.device_id, demand_snapshot)
             registers = await self.client.read_registers(6100, 2)
             dhw = await self.client.read_coils(1524, 1)
             heating = await self.client.read_coils(1552, 1)
@@ -79,8 +83,9 @@ class Collector:
             )
             state = decode_state(
                 register_set,
+                observed_at=demand_snapshot.observed_at,
                 main=await self.client.read_block(BLOCK_MAIN),
-                demands=await self.client.read_block(BLOCK_DEMANDS),
+                demands=demands_block,
                 tanks=await self.client.read_block(BLOCK_TANKS),
                 energy_today=await self.client.read_block(BLOCK_ENERGY_TODAY),
                 energy_month=await self.client.read_block(BLOCK_ENERGY_MONTH),

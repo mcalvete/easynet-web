@@ -2,7 +2,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from easynet_web.models import CurrentState
+from easynet_web.models import CurrentState, DemandHistoryPoint
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -167,8 +167,33 @@ class Database:
                 """,
                 (device_id, state.observed_at.isoformat(), state.model_dump_json()),
             )
-            connection.execute(
-                """
+            self._save_demand_snapshot(
+                connection,
+                device_id,
+                DemandHistoryPoint(
+                    observed_at=state.observed_at,
+                    electric_w=state.power.electric_w,
+                    demands=state.demands,
+                    group_demands=state.group_demands,
+                ),
+            )
+
+    def save_demand_snapshot(
+        self,
+        device_id: int,
+        snapshot: DemandHistoryPoint,
+    ) -> None:
+        with self.connect() as connection:
+            self._save_demand_snapshot(connection, device_id, snapshot)
+
+    @staticmethod
+    def _save_demand_snapshot(
+        connection: sqlite3.Connection,
+        device_id: int,
+        snapshot: DemandHistoryPoint,
+    ) -> None:
+        connection.execute(
+            """
                 INSERT INTO demand_history(
                     device_id, observed_at, electric_w,
                     dhw_demand, heating_demand, cooling_demand, pool_demand,
@@ -182,17 +207,17 @@ class Database:
                     pool_demand=excluded.pool_demand,
                     group_demands_json=excluded.group_demands_json
                 """,
-                (
-                    device_id,
-                    state.observed_at.isoformat(),
-                    state.power.electric_w,
-                    int(state.demands["dhw"]),
-                    int(state.demands["heating"]),
-                    int(state.demands["cooling"]),
-                    int(state.demands["pool"]),
-                    json.dumps(state.group_demands, separators=(",", ":")),
-                ),
-            )
+            (
+                device_id,
+                snapshot.observed_at.isoformat(),
+                snapshot.electric_w,
+                int(snapshot.demands["dhw"]),
+                int(snapshot.demands["heating"]),
+                int(snapshot.demands["cooling"]),
+                int(snapshot.demands["pool"]),
+                json.dumps(snapshot.group_demands, separators=(",", ":")),
+            ),
+        )
 
     def ensure_app_config(self, easynet_host: str) -> None:
         from urllib.parse import urlparse

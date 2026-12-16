@@ -2,8 +2,13 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from easynet_web.api import _energy_performance
+from easynet_web.collector import Collector
+from easynet_web.config import Settings
 from easynet_web.database import Database
+from easynet_web.easynet.client import EasyNetError
+from easynet_web.easynet.decoder import BLOCK_DEMANDS, BLOCK_ENERGY_TODAY
 from easynet_web.history.aggregate import calculate_daily_energy
 from easynet_web.history.importer import import_history_file
 from easynet_web.models import (
@@ -92,6 +97,58 @@ def test_current_state_snapshot_stores_demand_history(tmp_path: Path) -> None:
     assert row["dhw_demand"] == 1
     assert row["heating_demand"] == 0
     assert json.loads(row["group_demands_json"]) == [1, 2, 0, 0, 0]
+
+
+@pytest.mark.asyncio
+async def test_collector_keeps_demands_when_energy_read_fails(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    collector = Collector(Settings(database_path=tmp_path / "easynet.db"), database)
+    collector.serial = "SANITIZED"
+    collector.device_id = database.upsert_device(collector.serial)
+    demands = ["0000"] * 32
+    demands[0:12] = [
+        "000A",
+        "0028",
+        "001E",
+        "000A",
+        "0000",
+        "0000",
+        "0001",
+        "0001",
+        "0000",
+        "0000",
+        "0000",
+        "0001",
+    ]
+
+    class Client:
+        async def read_block(self, operation: int) -> list[str]:
+            if operation == BLOCK_DEMANDS:
+                return demands
+            if operation == BLOCK_ENERGY_TODAY:
+                raise EasyNetError("energy unavailable")
+            return ["0000"] * 40
+
+        async def read_registers(self, _address: int, _count: int) -> dict[int, str]:
+            return {6100: "0001", 6101: "0000"}
+
+        async def read_coils(self, address: int, _count: int) -> dict[int, str]:
+            return {address: "0001"}
+
+    collector.client = Client()  # type: ignore[assignment]
+
+    await collector._state_once()
+
+    with database.connect() as connection:
+        demand_count = connection.execute("SELECT COUNT(*) AS count FROM demand_history").fetchone()
+        state_count = connection.execute("SELECT COUNT(*) AS count FROM current_state").fetchone()
+
+    assert demand_count is not None
+    assert state_count is not None
+    assert demand_count["count"] == 1
+    assert state_count["count"] == 0
+    assert collector.health.status == "degraded"
 
 
 def test_daily_energy_can_be_grouped_by_month(tmp_path: Path) -> None:
