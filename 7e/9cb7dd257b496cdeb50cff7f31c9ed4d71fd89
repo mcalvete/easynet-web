@@ -1,0 +1,40 @@
+README.md
+  h_bea9d369a75f76 10
+backend/easynet_web/api.py
+  h_bea9d369a75f76 26,226-260
+backend/easynet_web/database.py
+  h_bea9d369a75f76 25-36,124-125,170-195
+backend/easynet_web/models.py
+  h_bea9d369a75f76 60-66
+backend/tests/test_storage.py
+  h_bea9d369a75f76 1,9-15,60-96
+frontend/src/api.ts
+  h_bea9d369a75f76 60-66
+frontend/src/components/HistoryView.tsx
+  h_bea9d369a75f76 4-12,45-56,161-380,551-572
+frontend/src/locales/de.ts
+  h_bea9d369a75f76 166-173
+frontend/src/locales/en.ts
+  h_bea9d369a75f76 164-171
+frontend/src/locales/es.ts
+  h_bea9d369a75f76 169-176
+frontend/src/locales/fr.ts
+  h_bea9d369a75f76 167-174
+frontend/src/locales/it.ts
+  h_bea9d369a75f76 166-173
+frontend/src/locales/nl.ts
+  h_bea9d369a75f76 167-174
+frontend/src/locales/pl.ts
+  h_bea9d369a75f76 166-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7e9cb7dd257b496cdeb50cff7f31c9ed4d71fd89",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
