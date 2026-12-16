@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { EChartsOption } from 'echarts';
-import { DailyEnergy, HistoryPoint, YearlyEnergy, getJson } from '../api';
+import {
+  CurrentState,
+  DailyEnergy,
+  DemandHistoryPoint,
+  EquipmentSettings,
+  HistoryPoint,
+  YearlyEnergy,
+  getJson,
+} from '../api';
 import { EChart } from './EChart';
 import { Language, languageLocales, translate } from '../i18n';
 import { LocalizedDateInput } from './LocalizedDateInput';
@@ -33,6 +41,18 @@ export function HistoryView({ language }: { language: Language }) {
   const daily = useQuery({
     queryKey: ['history-day', day],
     queryFn: () => getJson<HistoryPoint[]>(`/api/history/daily?day=${day}`),
+  });
+  const demandHistory = useQuery({
+    queryKey: ['history-demands', day],
+    queryFn: () => getJson<DemandHistoryPoint[]>(`/api/history/demands?day=${day}`),
+  });
+  const state = useQuery({
+    queryKey: ['state'],
+    queryFn: () => getJson<CurrentState>('/api/state'),
+  });
+  const equipment = useQuery({
+    queryKey: ['equipment-settings'],
+    queryFn: () => getJson<EquipmentSettings>('/api/equipment/settings'),
   });
   const monthly = useQuery({
     queryKey: ['history-month', month],
@@ -137,6 +157,226 @@ export function HistoryView({ language }: { language: Language }) {
     }),
     [daily.data, language],
   );
+
+  const demandOption = useMemo<EChartsOption>(() => {
+    const pointRows = [
+      ...(state.data?.dhw_enabled ? [{ key: 'dhw', label: t('dhw'), color: '#b02be0', value: (point: DemandHistoryPoint) => point.demands.dhw ? 1 : 0 }] : []),
+      ...(state.data?.heating_enabled ? [{ key: 'heating', label: t('inertia'), color: '#df8d2f', value: (point: DemandHistoryPoint) => point.demands.heating ? 1 : 0 }] : []),
+      ...(equipment.data?.cooling.available && equipment.data.cooling.enabled ? [{ key: 'cooling', label: t('cooling'), color: '#337dcc', value: (point: DemandHistoryPoint) => point.demands.cooling ? 2 : 0 }] : []),
+      ...(equipment.data?.pool.available && equipment.data.pool.enabled ? [{ key: 'pool', label: t('pool'), color: '#18a08c', value: (point: DemandHistoryPoint) => point.demands.pool ? 1 : 0 }] : []),
+      ...(state.data?.group_setpoints
+        .map((setpoint, index) => ({ setpoint, index }))
+        .filter(({ setpoint }) => setpoint > 0)
+        .map(({ index }) => ({
+          key: `group-${index}`,
+          label: `${t('group')} ${index + 1}`,
+          color: '#6f42c1',
+          value: (point: DemandHistoryPoint) => point.group_demands[index] ?? 0,
+        })) ?? []),
+    ];
+    const rows = pointRows.map(({ label }) => label);
+    const pointsByMinute = new Map<number, DemandHistoryPoint>();
+    for (const point of demandHistory.data ?? []) {
+      const minute = Number(point.observed_at.slice(11, 13)) * 60 + Number(point.observed_at.slice(14, 16));
+      pointsByMinute.set(minute, point);
+    }
+    const activationRanges = new Map<string, Array<{ start: number; end: number }>>();
+    for (const row of pointRows) {
+      const ranges: Array<{ start: number; end: number }> = [];
+      let current: { start: number; end: number } | undefined;
+      let previousMinute = -1;
+      for (const point of demandHistory.data ?? []) {
+        const minute =
+          Number(point.observed_at.slice(11, 13)) * 60 +
+          Number(point.observed_at.slice(14, 16));
+        const active = row.value(point) !== 0;
+        const hasGap = previousMinute >= 0 && minute - previousMinute > 2;
+        if (hasGap && current) {
+          ranges.push(current);
+          current = undefined;
+        }
+        if (active) {
+          if (!current) current = { start: minute, end: minute };
+          else current.end = minute;
+        } else if (current) {
+          current.end = minute;
+          ranges.push(current);
+          current = undefined;
+        }
+        previousMinute = minute;
+      }
+      if (current) ranges.push(current);
+      activationRanges.set(row.key, ranges);
+    }
+    const formatMinute = (minute: number) =>
+      `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    const demandSeries = pointRows.map((row) => {
+      const data: Array<[number, string | null]> = [];
+      for (const range of activationRanges.get(row.key) ?? []) {
+        const end = Math.max(range.end, range.start + 1);
+        data.push([range.start, row.label], [end, row.label], [end, null]);
+      }
+      return {
+        name: row.label,
+        type: 'line' as const,
+        connectNulls: false,
+        data,
+        yAxisIndex: 0,
+        lineStyle: { color: row.color, width: 9, cap: 'butt' as const },
+        itemStyle: { color: row.color },
+        showSymbol: false,
+        emphasis: { disabled: true },
+        silent: true,
+      };
+    });
+    const electricByMinute = new Map<number, number>();
+    for (const point of daily.data ?? []) {
+      const minute =
+        Number(point.recorded_at.slice(11, 13)) * 60 +
+        Number(point.recorded_at.slice(14, 16));
+      if (point.electric_power_kw !== null) {
+        electricByMinute.set(minute, point.electric_power_kw);
+      }
+    }
+    for (const point of demandHistory.data ?? []) {
+      const minute =
+        Number(point.observed_at.slice(11, 13)) * 60 +
+        Number(point.observed_at.slice(14, 16));
+      electricByMinute.set(minute, point.electric_w / 1000);
+    }
+    const electric = [...electricByMinute.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([minute, value]) => [minute, value] as [number, number]);
+    const nearestPoint = (minute: number) => {
+      if (pointsByMinute.has(minute)) return pointsByMinute.get(minute);
+      for (let delta = 1; delta <= 2; delta += 1) {
+        if (pointsByMinute.has(minute - delta)) return pointsByMinute.get(minute - delta);
+        if (pointsByMinute.has(minute + delta)) return pointsByMinute.get(minute + delta);
+      }
+      return undefined;
+    };
+    return {
+      animation: false,
+      legend: {
+        bottom: 0,
+        data: [t('electricPower'), ...rows],
+        selectedMode: false,
+      },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        extraCssText: 'max-width: min(340px, calc(100vw - 32px)); white-space: normal;',
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const typed = list as Array<{
+            axisValue?: number | string;
+            seriesName?: string;
+            seriesType?: string;
+            value?: [number, number | string | null];
+          }>;
+          const dataMinute = Number(
+            typed.find(
+              (item) =>
+                item.seriesName === t('electricPower') &&
+                Array.isArray(item.value) &&
+                Number.isFinite(Number(item.value[0])),
+            )?.value?.[0],
+          );
+          const axisMinute = Number(typed.find((item) => item.seriesType === 'line')?.axisValue);
+          const minute = Math.round(
+            Number.isFinite(dataMinute)
+              ? dataMinute
+              : Number.isFinite(axisMinute)
+                ? axisMinute
+                : 0,
+          );
+          const point = nearestPoint(minute);
+          const electricValue =
+            typed.find((item) => item.seriesName === t('electricPower'))?.value?.[1];
+          const electricNumber =
+            typeof electricValue === 'number' && Number.isFinite(electricValue)
+              ? electricValue
+              : undefined;
+          const electricKw = point
+            ? point.electric_w / 1000
+            : electricNumber;
+          if (!point && electricKw === undefined) return '';
+          const labels = pointRows.flatMap((row) => {
+            const range = activationRanges
+              .get(row.key)
+              ?.find(({ start, end }) => minute >= start - 1 && minute <= end + 1);
+            return range
+              ? [`${row.label}: ${formatMinute(range.start)}–${formatMinute(range.end)}`]
+              : [];
+          });
+          const time = point
+            ? point.observed_at.slice(11, 16)
+            : formatMinute(minute);
+          return [
+            `<strong>${time}</strong>`,
+            electricKw === undefined
+              ? null
+              : `${t('electricPower')}: ${electricKw.toFixed(2)} kW`,
+            point ? (labels.length ? labels.join('<br/>') : t('noDemand')) : null,
+          ]
+            .filter(Boolean)
+            .join('<br/>');
+        },
+      },
+      grid: { left: 86, right: 48, top: 18, bottom: 145 },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: 0 },
+        { type: 'slider', xAxisIndex: 0, height: 22, bottom: 38 },
+      ],
+      xAxis: {
+        type: 'value',
+        min: 0,
+        max: 1440,
+        interval: 180,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: {
+          formatter: (value: number) =>
+            `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`,
+        },
+      },
+      yAxis: [
+        {
+          type: 'category',
+          data: rows,
+          boundaryGap: false,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: {
+            fontSize: 11,
+          },
+          splitLine: { show: true },
+        },
+        {
+          type: 'value',
+          position: 'right',
+          name: 'kW',
+          min: 0,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        ...demandSeries,
+        {
+          name: t('electricPower'),
+          type: 'line',
+          yAxisIndex: 1,
+          data: electric,
+          showSymbol: false,
+          smooth: false,
+          lineStyle: { color: '#176b5b', width: 2.5 },
+          itemStyle: { color: '#176b5b' },
+        },
+      ],
+    };
+  }, [daily.data, demandHistory.data, equipment.data, state.data, language]);
 
   const monthlyOption = useMemo<EChartsOption>(
     () => ({
@@ -305,6 +545,28 @@ export function HistoryView({ language }: { language: Language }) {
           <p>{t('noDailyData')}</p>
         ) : (
           <EChart option={dailyOption} height={360} />
+        )}
+      </section>
+
+      <section className="chart-card">
+        <div className="section-heading">
+          <div>
+            <h2>{t('demandHistory')}</h2>
+          </div>
+          <LocalizedDateInput
+            label={t('day')}
+            value={day}
+            max={todayIso()}
+            language={language}
+            onChange={setDay}
+          />
+        </div>
+        {demandHistory.isError ? (
+          <p>{t('dailyError')}</p>
+        ) : demandHistory.data?.length === 0 ? (
+          <p>{t('noDemandHistory')}</p>
+        ) : (
+          <EChart option={demandOption} height={430} />
         )}
       </section>
 

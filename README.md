@@ -7,6 +7,7 @@ settings.
 Use it to:
 
 - view current power, COP, temperatures, pressures, demands, and alarms;
+- record demand activity together with electrical power once per minute;
 - keep history beyond EasyNet's short retention period;
 - view daily, monthly, and annual energy charts;
 - use the interface from a phone with a responsive PWA;

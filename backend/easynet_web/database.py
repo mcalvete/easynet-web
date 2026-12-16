@@ -22,6 +22,18 @@ CREATE TABLE IF NOT EXISTS current_state (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS demand_history (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    observed_at TEXT NOT NULL,
+    electric_w REAL NOT NULL,
+    dhw_demand INTEGER NOT NULL CHECK (dhw_demand IN (0, 1)),
+    heating_demand INTEGER NOT NULL CHECK (heating_demand IN (0, 1)),
+    cooling_demand INTEGER NOT NULL CHECK (cooling_demand IN (0, 1)),
+    pool_demand INTEGER NOT NULL CHECK (pool_demand IN (0, 1)),
+    group_demands_json TEXT NOT NULL,
+    PRIMARY KEY(device_id, observed_at)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS source_files (
     id INTEGER PRIMARY KEY,
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -109,6 +121,8 @@ CREATE TABLE IF NOT EXISTS equipment_changes (
 
 CREATE INDEX IF NOT EXISTS history_samples_recorded_at_idx
     ON history_samples(recorded_at);
+CREATE INDEX IF NOT EXISTS demand_history_observed_at_idx
+    ON demand_history(observed_at);
 CREATE INDEX IF NOT EXISTS daily_energy_day_idx
     ON daily_energy(day);
 """
@@ -152,6 +166,32 @@ class Database:
                     updated_at=CURRENT_TIMESTAMP
                 """,
                 (device_id, state.observed_at.isoformat(), state.model_dump_json()),
+            )
+            connection.execute(
+                """
+                INSERT INTO demand_history(
+                    device_id, observed_at, electric_w,
+                    dhw_demand, heating_demand, cooling_demand, pool_demand,
+                    group_demands_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, observed_at) DO UPDATE SET
+                    electric_w=excluded.electric_w,
+                    dhw_demand=excluded.dhw_demand,
+                    heating_demand=excluded.heating_demand,
+                    cooling_demand=excluded.cooling_demand,
+                    pool_demand=excluded.pool_demand,
+                    group_demands_json=excluded.group_demands_json
+                """,
+                (
+                    device_id,
+                    state.observed_at.isoformat(),
+                    state.power.electric_w,
+                    int(state.demands["dhw"]),
+                    int(state.demands["heating"]),
+                    int(state.demands["cooling"]),
+                    int(state.demands["pool"]),
+                    json.dumps(state.group_demands, separators=(",", ":")),
+                ),
             )
 
     def ensure_app_config(self, easynet_host: str) -> None:

@@ -23,6 +23,7 @@ from easynet_web.models import (
     CurrentState,
     DailyEnergy,
     DataFreshness,
+    DemandHistoryPoint,
     EquipmentAlarmsResponse,
     EquipmentSettingsApplyRequest,
     EquipmentSettingsApplyResponse,
@@ -220,6 +221,41 @@ def history_daily(
         ]
         result.append(item)
     return result
+
+
+@app.get("/api/history/demands", response_model=list[DemandHistoryPoint])
+def history_demands(day: date) -> list[DemandHistoryPoint]:
+    device_id = database.get_first_device_id()
+    if device_id is None:
+        return []
+    start = datetime.combine(day, datetime.min.time()).isoformat()
+    end = datetime.combine(day, datetime.max.time()).isoformat()
+    with database.connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT observed_at, electric_w,
+                   dhw_demand, heating_demand, cooling_demand, pool_demand,
+                   group_demands_json
+            FROM demand_history
+            WHERE device_id = ? AND observed_at >= ? AND observed_at <= ?
+            ORDER BY observed_at
+            """,
+            (device_id, start, end),
+        ).fetchall()
+    return [
+        DemandHistoryPoint(
+            observed_at=row["observed_at"],
+            electric_w=row["electric_w"],
+            demands={
+                "dhw": bool(row["dhw_demand"]),
+                "heating": bool(row["heating_demand"]),
+                "cooling": bool(row["cooling_demand"]),
+                "pool": bool(row["pool_demand"]),
+            },
+            group_demands=json.loads(row["group_demands_json"]),
+        )
+        for row in rows
+    ]
 
 
 @app.get("/api/history/month", response_model=MonthlyEnergy)

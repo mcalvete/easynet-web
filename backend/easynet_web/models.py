@@ -57,6 +57,13 @@ class CurrentState(BaseModel):
     freshness: DataFreshness
 
 
+class DemandHistoryPoint(BaseModel):
+    observed_at: datetime
+    electric_w: float
+    demands: dict[str, bool]
+    group_demands: list[int]
+
+
 class CollectorHealth(BaseModel):
     status: str
     last_success_at: datetime | None = None

@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -5,6 +6,13 @@ from easynet_web.api import _energy_performance
 from easynet_web.database import Database
 from easynet_web.history.aggregate import calculate_daily_energy
 from easynet_web.history.importer import import_history_file
+from easynet_web.models import (
+    Alarm,
+    CurrentState,
+    DataFreshness,
+    EnergyReading,
+    PowerReading,
+)
 
 
 def test_history_import_is_idempotent_and_calculates_daily_quality(tmp_path: Path) -> None:
@@ -47,6 +55,43 @@ def test_history_import_is_idempotent_and_calculates_daily_quality(tmp_path: Pat
     assert daily["electric_kwh"] == round(expected_kwh, 3)
     assert sample_count is not None
     assert sample_count["count"] == 3
+
+
+def test_current_state_snapshot_stores_demand_history(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    state = CurrentState(
+        observed_at=datetime(2026, 12, 14, 12, 30),
+        powered=True,
+        emergency=False,
+        program=0,
+        dhw_enabled=True,
+        heating_enabled=True,
+        production={},
+        demands={"dhw": True, "heating": False, "cooling": False, "pool": False},
+        group_demands=[1, 2, 0, 0, 0],
+        temperatures={},
+        pressures={},
+        group_setpoints=[],
+        power=PowerReading(electric_w=850, heating_w=4200, cooling_w=0, cop=4.9),
+        energy=EnergyReading(today_kwh=8.5, month_kwh=170),
+        alarm=Alarm(),
+        freshness=DataFreshness.live,
+    )
+
+    database.save_current_state(device_id, state)
+
+    with database.connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM demand_history WHERE device_id = ?", (device_id,)
+        ).fetchone()
+
+    assert row is not None
+    assert row["electric_w"] == 850
+    assert row["dhw_demand"] == 1
+    assert row["heating_demand"] == 0
+    assert json.loads(row["group_demands_json"]) == [1, 2, 0, 0, 0]
 
 
 def test_daily_energy_can_be_grouped_by_month(tmp_path: Path) -> None:

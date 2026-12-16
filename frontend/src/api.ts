@@ -57,6 +57,13 @@ export interface DailyEnergy {
   quality: DataQuality;
 }
 
+export interface DemandHistoryPoint {
+  observed_at: string;
+  electric_w: number;
+  demands: Record<string, boolean>;
+  group_demands: number[];
+}
+
 export interface YearlyEnergyMonth {
   month: number;
   electric_kwh: number;
