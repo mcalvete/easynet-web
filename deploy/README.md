@@ -227,7 +227,8 @@ menu after the CA is trusted.
 ## Backups
 
 The timer creates a consistent local SQLite backup every day and retains 14
-days. Test one manually:
+days. Encrypted copies named `*.sqlite3.enc` in the same directory, such as
+those left by an off-site upload step, expire in the same way. Test one manually:
 
 ```bash
 sudo systemctl start easynet-backup.service

@@ -29,6 +29,7 @@ PY
 
 mv "$tmp_file" "$output_file"
 trap - EXIT
-find "$backup_directory" -maxdepth 1 -type f -name '*.sqlite3' -mtime +14 -delete
+find "$backup_directory" -maxdepth 1 -type f \( -name '*.sqlite3' -o -name '*.sqlite3.enc' \) \
+	-mtime +14 -delete
 printf '%s\n' "$output_file"
 
