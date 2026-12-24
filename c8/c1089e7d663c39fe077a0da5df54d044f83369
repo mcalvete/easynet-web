@@ -1,0 +1,21 @@
+.gitignore
+  s_aebc98c38ceb75::t_1df05cc9909578 12
+backend/easynet_web/database.py
+  s_aebc98c38ceb75::t_4695b097c67215 3-4,126-128,131-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c8c1089e7d663c39fe077a0da5df54d044f83369",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
