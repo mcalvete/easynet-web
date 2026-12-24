@@ -1,0 +1,93 @@
+.github/workflows/ci.yml
+  s_aebc98c38ceb75::t_2fef368e7cb81c 1-36
+.gitignore
+  s_aebc98c38ceb75::t_2aebec22aebea6 12
+README.md
+  s_aebc98c38ceb75::t_876c9be8c68ac1 10,62-65,142-143
+backend/easynet_web/api.py
+  s_aebc98c38ceb75::t_584bf05b2f2167 3,7-8,29,56-73,75-79,91,117,123-128,132,134,259-293
+backend/easynet_web/collector.py
+  s_aebc98c38ceb75::t_cfa36d9051dc62 5-6,27,55,73-75,87,89,99,112-115,118-125,129,165,175,179,184-185,189-191,202,208-222
+backend/easynet_web/database.py
+  s_aebc98c38ceb75::t_627970b1f4eba7 3-4,7,27-38,115-116,126-128,131-138,167-217,220,228-233,293-297,301-306
+backend/easynet_web/easynet/client.py
+  s_aebc98c38ceb75::t_2d4a198adfa5f2 35
+backend/easynet_web/easynet/decoder.py
+  s_aebc98c38ceb75::t_0b2d17aed4e348 3,5-12,107,115-118,128,145-146,180-221,305
+backend/easynet_web/easynet/settings.py
+  s_aebc98c38ceb75::t_b5b34939c0db34 3,6-7,36,661-670,735-737
+backend/easynet_web/history/aggregate.py
+  s_aebc98c38ceb75::t_52ac0d4b84e695 1,46-49,52-55,57-58,64,89
+backend/easynet_web/models.py
+  s_aebc98c38ceb75::t_f8c550c0077f8d 59-65,76,94-95
+backend/tests/test_equipment_settings.py
+  s_aebc98c38ceb75::t_5038b527706bc9 5,415-445
+backend/tests/test_storage.py
+  s_aebc98c38ceb75::t_6d84deb159fd39 1-2,5,7-9,11-12,14-15,18-26,71-159,273-292,294-436,443,448
+deploy/Caddyfile
+  s_aebc98c38ceb75::t_81ed3e0fcd21c2 5-11,13-17
+deploy/Caddyfile.http
+  s_aebc98c38ceb75::t_3261f476aa59e3 4-10,12-16
+deploy/README.md
+  s_aebc98c38ceb75::t_cded4d6eb0d361 180-206
+deploy/set-password.sh
+  s_aebc98c38ceb75::t_bdd3010c832409 1-65
+frontend/index.html
+  s_aebc98c38ceb75::t_e50e040b3e3037 9
+frontend/public/sw.js
+  s_aebc98c38ceb75::t_7b8cd002cb4868 1,39-42
+frontend/src/api.ts
+  s_aebc98c38ceb75::t_419f33a13bc131 60-66,180,185-195
+frontend/src/components/ConfigDialog.tsx
+  s_aebc98c38ceb75::t_a6349ed3c6a4f3 48-50,116
+frontend/src/components/HistoryView.tsx
+  s_aebc98c38ceb75::t_cf5187be76da2a 3-18,51-63,78-86,88-110,113-114,138-160,183,206
+frontend/src/components/SettingsView.tsx
+  s_aebc98c38ceb75::t_4057b46cceffd5 11,13-23,42,50,56,86-106,151,164,168,249-259
+frontend/src/components/icons.tsx
+  s_aebc98c38ceb75::t_9fc161882fcf16 8-33
+frontend/src/components/settings/SchedulingSection.tsx
+  s_aebc98c38ceb75::t_a6caaa66170fd5 1-114
+frontend/src/components/settings/form.tsx
+  s_aebc98c38ceb75::t_53cad4305a317e 1-111
+frontend/src/components/settings/format.ts
+  s_aebc98c38ceb75::t_6e16c834f70f04 1-138
+frontend/src/components/settings/sections.tsx
+  s_aebc98c38ceb75::t_8d37086cc2cc50 1-120
+frontend/src/historyCharts.ts
+  s_aebc98c38ceb75::t_c8aac4902cc5ce 1-383
+frontend/src/locales/de.ts
+  s_aebc98c38ceb75::t_abca3e66890bb2 171-178
+frontend/src/locales/en.ts
+  s_aebc98c38ceb75::t_e59e70a4e66154 169-176
+frontend/src/locales/es.ts
+  s_aebc98c38ceb75::t_00f16e3363b4ca 174-181
+frontend/src/locales/fr.ts
+  s_aebc98c38ceb75::t_61a83669eced8a 172-179
+frontend/src/locales/it.ts
+  s_aebc98c38ceb75::t_087d322373e5df 171-178
+frontend/src/locales/nl.ts
+  s_aebc98c38ceb75::t_e71ba98e70b798 172-179
+frontend/src/locales/pl.ts
+  s_aebc98c38ceb75::t_2dd6d6580621a1 171-178
+frontend/src/units.test.ts
+  s_aebc98c38ceb75::t_6e840caa9d443f 3-5,34-62
+frontend/src/App.tsx
+  s_aebc98c38ceb75::t_f5f791e431e64d 77,81-85,195,200,279,287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c598366d329ef8df5c20e17a31d4454532205f39",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
