@@ -1,0 +1,25 @@
+deploy/Caddyfile
+  s_aebc98c38ceb75::t_ec6cb42649f5bd 5-7,9-11,13-17
+deploy/Caddyfile.http
+  s_aebc98c38ceb75::t_396fe0addf3906 4-6,8-10,12-16
+deploy/README.md
+  s_aebc98c38ceb75::t_b12a17709c1355 184-187,190-192,195-198,203-205
+deploy/set-password.sh
+  s_aebc98c38ceb75::t_c5995ea9b358db 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5990e30e1f48ed46f56602dc19b42e31deaa0fef",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
