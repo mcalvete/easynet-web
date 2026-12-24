@@ -1,0 +1,41 @@
+README.md
+  s_aebc98c38ceb75::t_66b14ff96d384a 62-65,142-143
+deploy/README.md
+  s_aebc98c38ceb75::t_263b86ef04eda2 180-216
+frontend/index.html
+  s_aebc98c38ceb75::t_424d7c98d99e1f 9
+backend/easynet_web/api.py
+  s_aebc98c38ceb75::t_e7aa282de6569b 6-7,55-72,85,111,117-122,126,128
+backend/easynet_web/collector.py
+  s_aebc98c38ceb75::t_a8c4418b3c6763 5-6,55,99,112-115,118-125,165,175,179,184-185,189-191,202,208-222
+backend/easynet_web/database.py
+  s_aebc98c38ceb75::t_6880d895e7d62b 223,231-236,296-300,304-309
+backend/easynet_web/models.py
+  s_aebc98c38ceb75::t_5ea169434c2572 76,94-95
+backend/tests/test_storage.py
+  s_aebc98c38ceb75::t_9d118430b3b23e 2,5,7,9,20,26,273-314,316-400,407,412
+deploy/Caddyfile
+  s_aebc98c38ceb75::t_27c400279b3f9e 5-7
+deploy/Caddyfile.http
+  s_aebc98c38ceb75::t_81478407582a7f 4-6
+frontend/public/sw.js
+  s_aebc98c38ceb75::t_04b260e0e3ca0c 1,39-42
+frontend/src/components/ConfigDialog.tsx
+  s_aebc98c38ceb75::t_d1f11ebfbb0ed7 48-50,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "99eaeea35d94f53780e7a6ad266529fbb6cf6c2d",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
