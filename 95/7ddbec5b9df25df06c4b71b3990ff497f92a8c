@@ -1,0 +1,21 @@
+deploy/README.md
+  s_aebc98c38ceb75::t_79c28ac92699d2 230-231
+deploy/backup-easynet.sh
+  s_aebc98c38ceb75::t_b899a4720cdb8b 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "957ddbec5b9df25df06c4b71b3990ff497f92a8c",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
