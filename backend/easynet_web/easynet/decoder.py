@@ -1,7 +1,15 @@
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
-from easynet_web.models import Alarm, CurrentState, DataFreshness, EnergyReading, PowerReading
+from easynet_web.models import (
+    Alarm,
+    CurrentState,
+    DataFreshness,
+    DemandHistoryPoint,
+    EnergyReading,
+    PowerReading,
+)
 
 BLOCK_MAIN = 2148
 BLOCK_DEMANDS = 2149
@@ -96,6 +104,7 @@ def _energy_to_kwh(fields: dict[str, str], prefix: str, include_pumps: bool) -> 
 def decode_state(
     registers: RegisterSet,
     *,
+    observed_at: datetime | None = None,
     main: list[str],
     demands: list[str],
     tanks: list[str],
@@ -103,17 +112,11 @@ def decode_state(
     energy_month: list[str],
     alarms: list[str],
 ) -> CurrentState:
-    power_units = parse_analog(_block_value(demands, 0, "power unit"))
-    power_multipliers = {1: 1, 2: 100, 3: 1000}
-    if power_units not in power_multipliers:
-        raise DecodeError(f"Unsupported power unit: {power_units}")
-    to_watts = power_multipliers[power_units]
-    heating_power = parse_int16(_block_value(demands, 1, "heating power")) * to_watts
-    cooling_power = parse_int16(_block_value(demands, 2, "cooling power")) * to_watts
-    electric_register_power = parse_int16(_block_value(demands, 3, "electric power"))
-    pump_power = parse_int16(_block_value(demands, 30, "pump power"))
+    demand_snapshot = decode_demand_snapshot(demands, observed_at=observed_at)
+    electric_power = demand_snapshot.electric_w
+    heating_power = _decode_thermal_power(demands, "heating")
+    cooling_power = _decode_thermal_power(demands, "cooling")
     include_pumps = parse_int16(_block_value(demands, 31, "pump inclusion")) == 1
-    electric_power = (electric_register_power + (pump_power if include_pumps else 0)) * to_watts
     today_fields = parse_block(energy_today)
     month_fields = parse_block(energy_month)
     alarm_fields = parse_block(alarms)
@@ -122,6 +125,7 @@ def decode_state(
     if program not in {0, 1, 2, 3, 4}:
         raise DecodeError(f"Unsupported operating program: {program}")
     return CurrentState(
+        observed_at=demand_snapshot.observed_at,
         powered=registers.on_off == 1,
         emergency=registers.on_off == 2,
         program=program,
@@ -138,17 +142,8 @@ def decode_state(
             "heating": parse_int16(_block_value(main, 26, "heating mode")) in {1, 4},
             "cooling": parse_int16(_block_value(main, 28, "cooling mode")) == 1,
         },
-        demands={
-            "dhw": parse_int16(_block_value(demands, 6, "DHW demand")) != 0,
-            "heating": parse_int16(_block_value(demands, 7, "heating demand")) != 0,
-            "cooling": parse_int16(_block_value(demands, 9, "cooling demand")) != 0
-            or parse_int16(_block_value(demands, 4, "active cooling")) != 0,
-            "pool": parse_int16(_block_value(demands, 10, "pool demand")) != 0,
-        },
-        group_demands=[
-            parse_int16(_block_value(demands, 11 + index, f"group {index + 1} demand"))
-            for index in range(5)
-        ],
+        demands=demand_snapshot.demands,
+        group_demands=demand_snapshot.group_demands,
         temperatures={
             "outdoor": parse_analog(_block_value(main, 21, "outdoor temperature")),
             "heating_supply": parse_analog(_block_value(main, 22, "heating supply")),
@@ -179,6 +174,48 @@ def decode_state(
         ),
         alarm=Alarm(code=None if alarm_code in {"", "N"} else alarm_code),
         freshness=DataFreshness.live,
+    )
+
+
+def _power_multiplier(demands: list[str]) -> int:
+    power_units = parse_analog(_block_value(demands, 0, "power unit"))
+    multiplier = {1: 1, 2: 100, 3: 1000}.get(power_units)
+    if multiplier is None:
+        raise DecodeError(f"Unsupported power unit: {power_units}")
+    return multiplier
+
+
+def _decode_thermal_power(demands: list[str], kind: str) -> float:
+    index = {"heating": 1, "cooling": 2}[kind]
+    return (
+        parse_int16(_block_value(demands, index, f"{kind} power"))
+        * _power_multiplier(demands)
+    )
+
+
+def decode_demand_snapshot(
+    demands: list[str],
+    *,
+    observed_at: datetime | None = None,
+) -> DemandHistoryPoint:
+    multiplier = _power_multiplier(demands)
+    electric_power = parse_int16(_block_value(demands, 3, "electric power"))
+    pump_power = parse_int16(_block_value(demands, 30, "pump power"))
+    include_pumps = parse_int16(_block_value(demands, 31, "pump inclusion")) == 1
+    return DemandHistoryPoint(
+        observed_at=observed_at or datetime.now(),
+        electric_w=(electric_power + (pump_power if include_pumps else 0)) * multiplier,
+        demands={
+            "dhw": parse_int16(_block_value(demands, 6, "DHW demand")) != 0,
+            "heating": parse_int16(_block_value(demands, 7, "heating demand")) != 0,
+            "cooling": parse_int16(_block_value(demands, 9, "cooling demand")) != 0
+            or parse_int16(_block_value(demands, 4, "active cooling")) != 0,
+            "pool": parse_int16(_block_value(demands, 10, "pool demand")) != 0,
+        },
+        group_demands=[
+            parse_int16(_block_value(demands, 11 + index, f"group {index + 1} demand"))
+            for index in range(5)
+        ],
     )
 
 
@@ -265,6 +302,7 @@ def decode_annual_energy(
                 "spf": spf,
                 "spfg": spfg,
             }
+
         )
     return result
 
@@ -317,4 +355,3 @@ def decode_current_month_energy(
         "spf": spf,
         "spfg": spfg,
     }
-

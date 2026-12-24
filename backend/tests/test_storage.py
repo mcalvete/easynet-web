@@ -1,10 +1,29 @@
+import json
+import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+from easynet_web import api
 from easynet_web.api import _energy_performance
+from easynet_web.collector import Collector
+from easynet_web.config import Settings
 from easynet_web.database import Database
+from easynet_web.easynet.client import EasyNetError
+from easynet_web.easynet.decoder import BLOCK_DEMANDS, BLOCK_ENERGY_TODAY
 from easynet_web.history.aggregate import calculate_daily_energy
 from easynet_web.history.importer import import_history_file
+from easynet_web.models import (
+    Alarm,
+    AppConfig,
+    CurrentState,
+    DataFreshness,
+    EnergyReading,
+    PowerReading,
+)
+from fastapi import HTTPException
 
 
 def test_history_import_is_idempotent_and_calculates_daily_quality(tmp_path: Path) -> None:
@@ -47,6 +66,95 @@ def test_history_import_is_idempotent_and_calculates_daily_quality(tmp_path: Pat
     assert daily["electric_kwh"] == round(expected_kwh, 3)
     assert sample_count is not None
     assert sample_count["count"] == 3
+
+
+def test_current_state_snapshot_stores_demand_history(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    state = CurrentState(
+        observed_at=datetime(2026, 12, 14, 12, 30),
+        powered=True,
+        emergency=False,
+        program=0,
+        dhw_enabled=True,
+        heating_enabled=True,
+        production={},
+        demands={"dhw": True, "heating": False, "cooling": False, "pool": False},
+        group_demands=[1, 2, 0, 0, 0],
+        temperatures={},
+        pressures={},
+        group_setpoints=[],
+        power=PowerReading(electric_w=850, heating_w=4200, cooling_w=0, cop=4.9),
+        energy=EnergyReading(today_kwh=8.5, month_kwh=170),
+        alarm=Alarm(),
+        freshness=DataFreshness.live,
+    )
+
+    database.save_current_state(device_id, state)
+
+    with database.connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM demand_history WHERE device_id = ?", (device_id,)
+        ).fetchone()
+
+    assert row is not None
+    assert row["electric_w"] == 850
+    assert row["dhw_demand"] == 1
+    assert row["heating_demand"] == 0
+    assert json.loads(row["group_demands_json"]) == [1, 2, 0, 0, 0]
+
+
+@pytest.mark.asyncio
+async def test_collector_keeps_demands_when_energy_read_fails(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    collector = Collector(Settings(database_path=tmp_path / "easynet.db"), database)
+    collector.serial = "SANITIZED"
+    collector.device_id = database.upsert_device(collector.serial)
+    demands = ["0000"] * 32
+    demands[0:12] = [
+        "000A",
+        "0028",
+        "001E",
+        "000A",
+        "0000",
+        "0000",
+        "0001",
+        "0001",
+        "0000",
+        "0000",
+        "0000",
+        "0001",
+    ]
+
+    class Client:
+        async def read_block(self, operation: int) -> list[str]:
+            if operation == BLOCK_DEMANDS:
+                return demands
+            if operation == BLOCK_ENERGY_TODAY:
+                raise EasyNetError("energy unavailable")
+            return ["0000"] * 40
+
+        async def read_registers(self, _address: int, _count: int) -> dict[int, str]:
+            return {6100: "0001", 6101: "0000"}
+
+        async def read_coils(self, address: int, _count: int) -> dict[int, str]:
+            return {address: "0001"}
+
+    collector.client = Client()  # type: ignore[assignment]
+
+    await collector._state_once()
+
+    with database.connect() as connection:
+        demand_count = connection.execute("SELECT COUNT(*) AS count FROM demand_history").fetchone()
+        state_count = connection.execute("SELECT COUNT(*) AS count FROM current_state").fetchone()
+
+    assert demand_count is not None
+    assert state_count is not None
+    assert demand_count["count"] == 1
+    assert state_count["count"] == 0
+    assert collector.health.status == "degraded"
 
 
 def test_daily_energy_can_be_grouped_by_month(tmp_path: Path) -> None:
@@ -162,21 +270,180 @@ def test_timestamp_jitter_does_not_make_day_incomplete(tmp_path: Path) -> None:
     assert row["quality"] == "complete"
 
 
-def test_app_config_is_persisted_and_private(tmp_path: Path) -> None:
-    import pytest
-    from easynet_web.models import AppConfig
+@pytest.mark.asyncio
+async def test_configured_host_name_keeps_the_environment_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(
+        easynet_host="http://easynet.local:8081", database_path=tmp_path / "easynet.db"
+    )
+    database = Database(settings.database_path)
+    collector = Collector(settings, database)
+    monkeypatch.setattr(api, "settings", settings)
+    monkeypatch.setattr(api, "database", database)
+    monkeypatch.setattr(api, "collector", collector)
+    database.initialize()
+    database.ensure_app_config(settings.easynet_host)
+    # Row seeded by earlier versions.
+    database.save_app_config(language="es", temperature_unit="c", easynet_ip="easynet.local")
+    database.ensure_app_config(settings.easynet_host)
 
+    assert database.get_app_config()["easynet_ip"] == ""
+    assert api.config().easynet_ip == "easynet.local"
+
+    await api.update_config(AppConfig(language="en", easynet_ip="192.168.1.20"))
+    assert api.config().easynet_ip == "192.168.1.20"
+    assert collector.client.host == "https://192.168.1.20"
+
+    await api.update_config(AppConfig(language="en", easynet_ip="EasyNet.local"))
+    assert database.get_app_config()["easynet_ip"] == ""
+    assert collector.client.host == "http://easynet.local:8081"
+
+    for host in ("8.8.8.8", "other.local", "192.168.1.999"):
+        with pytest.raises(HTTPException):
+            await api.update_config(AppConfig(easynet_ip=host))
+    await collector.stop()
+
+
+@pytest.mark.asyncio
+async def test_collector_survives_unexpected_errors(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    collector = Collector(Settings(database_path=tmp_path / "easynet.db"), database)
+    collector.serial = "SANITIZED"
+    collector.device_id = database.upsert_device(collector.serial)
+
+    class Client:
+        async def read_block(self, _operation: int) -> list[str]:
+            raise sqlite3.OperationalError("database is locked")
+
+        async def fetch_history(self, _path: str) -> str:
+            raise sqlite3.OperationalError("database is locked")
+
+    collector.client = Client()  # type: ignore[assignment]
+
+    await collector._state_once()
+    await collector._history_once()
+
+    assert collector.health.status == "degraded"
+    assert collector.health.last_error == "database is locked"
+
+
+def _history_csv(day: date, samples: int) -> str:
+    rows = [";".join(f"G{index}" for index in range(32))]
+    for sequence in range(samples):
+        timestamp = datetime.combine(day, datetime.min.time()) + timedelta(minutes=5 * sequence)
+        rows.append(";".join(["SERIAL", f"{timestamp:%Y/%m/%d %H:%M:%S}"] + ["10"] * 30))
+    return "\n".join(rows)
+
+
+@pytest.mark.asyncio
+async def test_backfill_completes_a_partially_imported_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("easynet_web.collector.asyncio.sleep", AsyncMock())
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    collector = Collector(Settings(database_path=tmp_path / "easynet.db"), database)
+    collector.serial = "SANITIZED"
+    collector.device_id = database.upsert_device(collector.serial)
+    day = date.today() - timedelta(days=3)
+    import_history_file(
+        database,
+        device_id=collector.device_id,
+        day=day,
+        source_path=f"/historic/{day}_SANITIZED_1_historico.csv",
+        raw=_history_csv(day, 100),
+    )
+    calculate_daily_energy(database, collector.device_id, day)
+    requested: list[str] = []
+
+    class Client:
+        async def fetch_history(self, path: str) -> str:
+            requested.append(path)
+            if str(day) in path:
+                return _history_csv(day, 288)
+            raise EasyNetError("Easynet history file not found")
+
+    collector.client = Client()  # type: ignore[assignment]
+
+    assert await collector._backfill_history()
+    with database.connect() as connection:
+        row = connection.execute("SELECT * FROM daily_energy").fetchone()
+    assert (row["received_samples"], row["quality"]) == (288, "complete")
+
+    requested.clear()
+    assert await collector._backfill_history()
+    assert not any(str(day) in path for path in requested)
+
+
+@pytest.mark.asyncio
+async def test_backfill_stops_when_easynet_is_unreachable(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    collector = Collector(Settings(database_path=tmp_path / "easynet.db"), database)
+    collector.serial = "SANITIZED"
+    collector.device_id = database.upsert_device(collector.serial)
+    requested: list[str] = []
+
+    class Client:
+        async def fetch_history(self, path: str) -> str:
+            requested.append(path)
+            raise EasyNetError("Easynet history connection failed") from httpx.ConnectError("x")
+
+    collector.client = Client()  # type: ignore[assignment]
+
+    assert not await collector._backfill_history()
+    assert len(requested) == 1
+
+
+@pytest.mark.parametrize(
+    ("day", "times", "expected"),
+    [
+        # 02:00-03:00 does not exist.
+        (date(2026, 3, 29), [*range(0, 120, 5), *range(180, 1440, 5)], 276),
+        # Repeated hour, stamped as EasyNet does: 03:00 is written before going back.
+        (date(2026, 10, 25), [*range(0, 185, 5), *range(125, 1440, 5)], 300),
+    ],
+)
+def test_daylight_saving_days_are_complete(
+    tmp_path: Path, day: date, times: list[int], expected: int
+) -> None:
+    rows = [";".join(f"G{index}" for index in range(32))]
+    for minute in times:
+        clock = f"{day:%Y/%m/%d} {minute // 60:02d}:{minute % 60:02d}:00"
+        rows.append(";".join(["SERIAL", clock] + ["10"] * 30))
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    import_history_file(
+        database, device_id=device_id, day=day, source_path="/historic/x.csv", raw="\n".join(rows)
+    )
+
+    calculate_daily_energy(database, device_id, day, "Europe/Madrid")
+
+    with database.connect() as connection:
+        row = connection.execute("SELECT * FROM daily_energy").fetchone()
+    assert (row["expected_samples"], row["received_samples"], row["quality"]) == (
+        expected,
+        expected,
+        "complete",
+    )
+    # One kW during every five-minute interval of the day.
+    assert row["electric_kwh"] == round((expected - 1) / 12, 3)
+
+
+def test_app_config_is_persisted(tmp_path: Path) -> None:
     database = Database(tmp_path / "easynet.db")
     database.initialize()
     database.ensure_app_config("https://192.0.2.10")
     database.save_app_config(
         language="en", temperature_unit="f", easynet_ip="192.0.2.11"
     )
+    database.ensure_app_config("https://192.0.2.10")
     value = AppConfig.model_validate(database.get_app_config())
 
     assert value.language == "en"
     assert value.temperature_unit == "f"
-    assert str(value.easynet_ip) == "192.0.2.11"
-    with pytest.raises(ValueError):
-        AppConfig(language="es", temperature_unit="c", easynet_ip="8.8.8.8")
+    assert value.easynet_ip == "192.0.2.11"
 

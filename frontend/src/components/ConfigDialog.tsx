@@ -45,7 +45,9 @@ export function ConfigDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!validIpv4(form.easynet_ip)) {
+    // A host name is only accepted by the API when it is the EASYNET_HOST one.
+    const host = form.easynet_ip.trim();
+    if (host !== config.easynet_ip && !validIpv4(host) && !/[a-z]/i.test(host)) {
       setError(t('invalidPrivateIp'));
       return;
     }
@@ -111,9 +113,8 @@ export function ConfigDialog({
             {t('easynetIp')}
             <input
               type="text"
-              inputMode="decimal"
+              inputMode="url"
               value={form.easynet_ip}
-              pattern="(?:[0-9]{1,3}[.]){3}[0-9]{1,3}"
               onChange={(event) => setForm({ ...form, easynet_ip: event.target.value })}
               required
             />

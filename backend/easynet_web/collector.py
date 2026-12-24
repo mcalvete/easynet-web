@@ -2,6 +2,8 @@ import asyncio
 import logging
 from datetime import date, datetime, timedelta
 
+import httpx
+
 from easynet_web.config import Settings
 from easynet_web.database import Database
 from easynet_web.easynet.client import EasyNetClient, EasyNetError
@@ -19,10 +21,10 @@ from easynet_web.easynet.decoder import (
     BLOCK_YEAR_PASSIVE_ELECTRIC,
     BLOCK_YEAR_POOL_COOLING,
     BLOCK_YEAR_PUMPS,
-    DecodeError,
     RegisterSet,
     decode_annual_energy,
     decode_current_month_energy,
+    decode_demand_snapshot,
     decode_state,
     parse_block,
     parse_bool,
@@ -50,7 +52,7 @@ class Collector:
         self.health = CollectorHealth(status="starting")
         self.serial: str | None = None
         self.device_id: int | None = None
-        self._backfilled = False
+        self._backfilled_on: date | None = None
         self._annual_read_at: datetime | None = None
 
     async def start(self) -> None:
@@ -68,6 +70,9 @@ class Collector:
                     raise EasyNetError("Easynet returned an empty serial number")
                 self.serial = serial
                 self.device_id = self.database.upsert_device(serial)
+            demands_block = await self.client.read_block(BLOCK_DEMANDS)
+            demand_snapshot = decode_demand_snapshot(demands_block)
+            self.database.save_demand_snapshot(self.device_id, demand_snapshot)
             registers = await self.client.read_registers(6100, 2)
             dhw = await self.client.read_coils(1524, 1)
             heating = await self.client.read_coils(1552, 1)
@@ -79,8 +84,9 @@ class Collector:
             )
             state = decode_state(
                 register_set,
+                observed_at=demand_snapshot.observed_at,
                 main=await self.client.read_block(BLOCK_MAIN),
-                demands=await self.client.read_block(BLOCK_DEMANDS),
+                demands=demands_block,
                 tanks=await self.client.read_block(BLOCK_TANKS),
                 energy_today=await self.client.read_block(BLOCK_ENERGY_TODAY),
                 energy_month=await self.client.read_block(BLOCK_ENERGY_MONTH),
@@ -90,7 +96,7 @@ class Collector:
             self.health.status = "healthy"
             self.health.last_success_at = state.observed_at
             self.health.last_error = None
-        except (EasyNetError, DecodeError, KeyError, ValueError) as exc:
+        except Exception as exc:
             LOGGER.exception("State collection failed")
             self.health.status = "degraded"
             self.health.last_error_at = datetime.now()
@@ -103,16 +109,24 @@ class Collector:
 
     async def _history_loop(self) -> None:
         while True:
-            if not self._backfilled:
-                self._backfilled = await self._backfill_history()
-            await self._history_once()
-            await self._annual_once()
+            try:
+                await self._history_cycle()
+            except Exception:
+                LOGGER.exception("History collection failed")
             await asyncio.sleep(self.settings.history_interval_seconds)
+
+    async def _history_cycle(self) -> None:
+        # Repeated daily so that outages longer than one day are also recovered.
+        today = date.today()
+        if self._backfilled_on != today and await self._backfill_history():
+            self._backfilled_on = today
+        await self._history_once()
+        await self._annual_once()
 
     async def _annual_once(self) -> None:
         if not self.device_id:
             return
-        if self._annual_read_at and (datetime.now() - self._annual_read_at).seconds < 3600:
+        if self._annual_read_at and datetime.now() - self._annual_read_at < timedelta(hours=1):
             return
         try:
             settings_block = parse_block(await self.client.read_block(BLOCK_SETTINGS))
@@ -148,7 +162,7 @@ class Collector:
             values.append(current_month)
             self.database.save_native_monthly_energy(self.device_id, values)
             self._annual_read_at = datetime.now()
-        except (EasyNetError, DecodeError, KeyError, ValueError):
+        except Exception:
             LOGGER.exception("Annual counter collection failed")
 
     async def _backfill_history(self) -> bool:
@@ -158,29 +172,22 @@ class Collector:
         retry_needed = False
         for offset in range(1, 95):
             day = date.today() - timedelta(days=offset)
-            if self.database.has_history_day(self.device_id, day.isoformat()):
+            if self.database.has_final_history_day(self.device_id, day.isoformat()):
                 continue
             path = f"/historic/backup/{day.isoformat()}_{self.serial}_1_historico.csv"
             try:
-                raw = await self.client.fetch_history(path)
-                inserted = import_history_file(
-                    self.database,
-                    device_id=self.device_id,
-                    day=day,
-                    source_path=path,
-                    raw=raw,
-                )
-                calculate_daily_energy(
-                    self.database, self.device_id, day, self.settings.timezone
-                )
-                if inserted:
-                    LOGGER.info("Backfilled %s samples from %s", inserted, path)
+                await self._import_day(day, path)
             except EasyNetError as exc:
                 if "not found" not in str(exc):
                     LOGGER.warning("Could not backfill %s: %s", path, exc)
                     retry_needed = True
+                    if isinstance(exc.__cause__, httpx.RequestError):
+                        break
             except HistoryFileError as exc:
                 LOGGER.error("Invalid backfill file %s: %s", path, exc)
+                retry_needed = True
+            except Exception:
+                LOGGER.exception("Could not backfill %s", path)
                 retry_needed = True
             await asyncio.sleep(0.05)
         return not retry_needed
@@ -192,24 +199,25 @@ class Collector:
             day = date.today() - timedelta(days=offset)
             path = f"{directory}/{day.isoformat()}_{self.serial}_1_historico.csv"
             try:
-                raw = await self.client.fetch_history(path)
-                inserted = import_history_file(
-                    self.database,
-                    device_id=self.device_id,
-                    day=day,
-                    source_path=path,
-                    raw=raw,
-                )
-                if inserted:
-                    LOGGER.info("Imported %s samples from %s", inserted, path)
-                calculate_daily_energy(
-                    self.database, self.device_id, day, self.settings.timezone
-                )
-                if offset == 0:
-                    continue
+                await self._import_day(day, path)
             except EasyNetError as exc:
                 if "not found" not in str(exc):
                     LOGGER.warning("History file unavailable %s: %s", path, exc)
             except HistoryFileError as exc:
                 LOGGER.error("Invalid history file %s: %s", path, exc)
+            except Exception:
+                LOGGER.exception("Could not import %s", path)
+
+    async def _import_day(self, day: date, path: str) -> None:
+        raw = await self.client.fetch_history(path)
+        inserted = import_history_file(
+            self.database,
+            device_id=self.device_id,
+            day=day,
+            source_path=path,
+            raw=raw,
+        )
+        calculate_daily_energy(self.database, self.device_id, day, self.settings.timezone)
+        if inserted:
+            LOGGER.info("Imported %s samples from %s", inserted, path)
 

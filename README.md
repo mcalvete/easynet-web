@@ -7,6 +7,7 @@ settings.
 Use it to:
 
 - view current power, COP, temperatures, pressures, demands, and alarms;
+- record demand activity together with electrical power once per minute;
 - keep history beyond EasyNet's short retention period;
 - view daily, monthly, and annual energy charts;
 - use the interface from a phone with a responsive PWA;
@@ -57,6 +58,10 @@ write. EasyNet changes are limited to a strict whitelist, serialized with
 reads, re-read after application, and recorded in an audit table.
 
 Do not expose EasyNet itself to the Internet.
+
+The application has no login of its own, so anyone who can reach it can change
+those settings. Enable the optional
+[password protection](deploy/README.md#password-protection-optional).
 
 ## Requirements
 
@@ -134,7 +139,8 @@ API_HOST=127.0.0.1
 API_PORT=8000
 ```
 
-- `EASYNET_HOST`: the EasyNet IP or hostname.
+- `EASYNET_HOST`: the EasyNet URL, with an IP or host name. It applies unless
+  another private IP is saved in the application settings.
 - `EASYNET_HTTPS_ADDRESS`: the Raspberry Pi/private IP that clients will open.
 
 Most EasyNet installations accept unauthenticated local reads. If yours

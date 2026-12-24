@@ -1,6 +1,5 @@
 from datetime import date, datetime
 from enum import StrEnum
-from ipaddress import IPv4Address
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -57,6 +56,13 @@ class CurrentState(BaseModel):
     freshness: DataFreshness
 
 
+class DemandHistoryPoint(BaseModel):
+    observed_at: datetime
+    electric_w: float
+    demands: dict[str, bool]
+    group_demands: list[int]
+
+
 class CollectorHealth(BaseModel):
     status: str
     last_success_at: datetime | None = None
@@ -67,7 +73,7 @@ class CollectorHealth(BaseModel):
 class AppConfig(BaseModel):
     language: str = "es"
     temperature_unit: str = "c"
-    easynet_ip: IPv4Address
+    easynet_ip: str
 
     @field_validator("language")
     @classmethod
@@ -85,10 +91,8 @@ class AppConfig(BaseModel):
 
     @field_validator("easynet_ip")
     @classmethod
-    def validate_private_ip(cls, value: IPv4Address) -> IPv4Address:
-        if not value.is_private:
-            raise ValueError("Easynet IP must be private")
-        return value
+    def normalize_host(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class EquipmentSystemSettings(BaseModel):
@@ -198,8 +202,6 @@ class DailyEnergy(BaseModel):
     expected_samples: int = 288
     received_samples: int
     quality: DataQuality
-    native_electric_kwh: float | None = None
-    difference_percent: float | None = None
 
 
 class MonthlyEnergy(BaseModel):
@@ -216,9 +218,7 @@ class YearlyEnergyMonth(BaseModel):
     complete_days: int
     incomplete_days: int
     dhw_kwh: float
-    heating_kwh: float
     pool_kwh: float
-    cooling_kwh: float
     passive_cooling_kwh: float
     electric_auxiliary_kwh: float
     spf: float

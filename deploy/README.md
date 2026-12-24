@@ -177,6 +177,33 @@ Every client must trust that CA:
 The certificate is a public trust anchor, not a private server key. Never
 publish EasyNet credentials or Caddy's private key.
 
+## Password protection (optional)
+
+The application has no login of its own: without this step, anyone who can
+reach it can read data and change heat pump settings. To require a password,
+let Caddy ask for it.
+
+Install the current Caddyfile (`Caddyfile` or `Caddyfile.http`, whichever you
+use), then run the script, which asks for a user name and a password:
+
+```bash
+sudo install -m 644 /opt/easynet-web/deploy/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl restart caddy
+sudo bash /opt/easynet-web/deploy/set-password.sh
+```
+
+After one login the browser keeps a cookie for 400 days, so the installed app
+does not ask again when it is reopened. To sign out every device, for instance
+after losing a phone, run the script again. It keeps the password; add
+`--new-password` to change it.
+
+The manifest and icons stay public because some browsers request them without
+the password, which would break installing the app.
+
+Use HTTPS. Over plain HTTP the password travels unencrypted and the cookie is
+not stored, so the browser keeps asking. The HTTPS `curl` check then needs
+`--user YOUR_USER` as well.
+
 ## Verification
 
 ```bash

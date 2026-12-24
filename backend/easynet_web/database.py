@@ -1,8 +1,10 @@
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from easynet_web.models import CurrentState
+from easynet_web.models import CurrentState, DemandHistoryPoint
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -21,6 +23,18 @@ CREATE TABLE IF NOT EXISTS current_state (
     payload_json TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS demand_history (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    observed_at TEXT NOT NULL,
+    electric_w REAL NOT NULL,
+    dhw_demand INTEGER NOT NULL CHECK (dhw_demand IN (0, 1)),
+    heating_demand INTEGER NOT NULL CHECK (heating_demand IN (0, 1)),
+    cooling_demand INTEGER NOT NULL CHECK (cooling_demand IN (0, 1)),
+    pool_demand INTEGER NOT NULL CHECK (pool_demand IN (0, 1)),
+    group_demands_json TEXT NOT NULL,
+    PRIMARY KEY(device_id, observed_at)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS source_files (
     id INTEGER PRIMARY KEY,
@@ -56,8 +70,6 @@ CREATE TABLE IF NOT EXISTS daily_energy (
     expected_samples INTEGER NOT NULL DEFAULT 288,
     received_samples INTEGER NOT NULL,
     quality TEXT NOT NULL,
-    native_electric_kwh REAL,
-    difference_percent REAL,
     calculated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(device_id, day)
 ) WITHOUT ROWID;
@@ -81,15 +93,6 @@ CREATE TABLE IF NOT EXISTS native_monthly_energy (
     PRIMARY KEY(device_id, year, month)
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS collector_runs (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,
-    status TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    error TEXT
-);
-
 CREATE TABLE IF NOT EXISTS app_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     language TEXT NOT NULL DEFAULT 'es',
@@ -109,6 +112,8 @@ CREATE TABLE IF NOT EXISTS equipment_changes (
 
 CREATE INDEX IF NOT EXISTS history_samples_recorded_at_idx
     ON history_samples(recorded_at);
+CREATE INDEX IF NOT EXISTS demand_history_observed_at_idx
+    ON demand_history(observed_at);
 CREATE INDEX IF NOT EXISTS daily_energy_day_idx
     ON daily_energy(day);
 """
@@ -118,13 +123,19 @@ class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """A connection that commits on success, rolls back on error and is closed."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 30000")
-        return connection
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA busy_timeout = 30000")
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def initialize(self) -> None:
         with self.connect() as connection:
@@ -153,8 +164,60 @@ class Database:
                 """,
                 (device_id, state.observed_at.isoformat(), state.model_dump_json()),
             )
+            self._save_demand_snapshot(
+                connection,
+                device_id,
+                DemandHistoryPoint(
+                    observed_at=state.observed_at,
+                    electric_w=state.power.electric_w,
+                    demands=state.demands,
+                    group_demands=state.group_demands,
+                ),
+            )
+
+    def save_demand_snapshot(
+        self,
+        device_id: int,
+        snapshot: DemandHistoryPoint,
+    ) -> None:
+        with self.connect() as connection:
+            self._save_demand_snapshot(connection, device_id, snapshot)
+
+    @staticmethod
+    def _save_demand_snapshot(
+        connection: sqlite3.Connection,
+        device_id: int,
+        snapshot: DemandHistoryPoint,
+    ) -> None:
+        connection.execute(
+            """
+                INSERT INTO demand_history(
+                    device_id, observed_at, electric_w,
+                    dhw_demand, heating_demand, cooling_demand, pool_demand,
+                    group_demands_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, observed_at) DO UPDATE SET
+                    electric_w=excluded.electric_w,
+                    dhw_demand=excluded.dhw_demand,
+                    heating_demand=excluded.heating_demand,
+                    cooling_demand=excluded.cooling_demand,
+                    pool_demand=excluded.pool_demand,
+                    group_demands_json=excluded.group_demands_json
+                """,
+            (
+                device_id,
+                snapshot.observed_at.isoformat(),
+                snapshot.electric_w,
+                int(snapshot.demands["dhw"]),
+                int(snapshot.demands["heating"]),
+                int(snapshot.demands["cooling"]),
+                int(snapshot.demands["pool"]),
+                json.dumps(snapshot.group_demands, separators=(",", ":")),
+            ),
+        )
 
     def ensure_app_config(self, easynet_host: str) -> None:
+        """Create the configuration row. An empty easynet_ip follows EASYNET_HOST."""
         from urllib.parse import urlparse
 
         hostname = urlparse(easynet_host).hostname
@@ -162,10 +225,12 @@ class Database:
             raise ValueError("Easynet host does not contain an IP")
         with self.connect() as connection:
             connection.execute(
-                """
-                INSERT OR IGNORE INTO app_config(id, easynet_ip)
-                VALUES (1, ?)
-                """,
+                "INSERT OR IGNORE INTO app_config(id, easynet_ip) VALUES (1, '')"
+            )
+            # Earlier versions copied the EASYNET_HOST name here, which dropped its
+            # scheme and port and ignored later changes to the variable.
+            connection.execute(
+                "UPDATE app_config SET easynet_ip = '' WHERE id = 1 AND lower(easynet_ip) = ?",
                 (hostname,),
             )
 
@@ -225,12 +290,20 @@ class Database:
             row = connection.execute("SELECT id FROM devices ORDER BY id LIMIT 1").fetchone()
         return int(row["id"]) if row else None
 
-    def has_history_day(self, device_id: int, day: str) -> bool:
+    def has_final_history_day(self, device_id: int, day: str) -> bool:
+        """Whether the closed day's backup file was imported and then aggregated.
+
+        Imports of the current day's file are partial and do not count.
+        """
         with self.connect() as connection:
             row = connection.execute(
                 """
-                SELECT 1 FROM source_files
-                WHERE device_id = ? AND day = ?
+                SELECT 1 FROM source_files AS source
+                JOIN daily_energy AS energy
+                    ON energy.device_id = source.device_id AND energy.day = source.day
+                WHERE source.device_id = ? AND source.day = ?
+                    AND source.path LIKE '/historic/backup/%'
+                    AND energy.calculated_at >= source.imported_at
                 LIMIT 1
                 """,
                 (device_id, day),
