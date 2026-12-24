@@ -1,0 +1,35 @@
+frontend/src/components/icons.tsx
+  s_aebc98c38ceb75::t_031c9bab1f929c 8-33
+frontend/src/units.test.ts
+  s_aebc98c38ceb75::t_0ca7067abd61da 3-5,34-62
+frontend/src/components/HistoryView.tsx
+  s_aebc98c38ceb75::t_ae017f36cfb4b5 12-18,78-79,85,88-89,91-96,98,109-110,113-114,138,160,183,206
+frontend/src/components/SettingsView.tsx
+  s_aebc98c38ceb75::t_a7591faa08bb17 11,13-23,42,86-106,164,249-259
+frontend/src/components/settings/SchedulingSection.tsx
+  s_aebc98c38ceb75::t_0a10532769a069 1-114
+frontend/src/components/settings/form.tsx
+  s_aebc98c38ceb75::t_da2e05f1708aa1 1-111
+frontend/src/components/settings/format.ts
+  s_aebc98c38ceb75::t_c518b712a32f27 1-138
+frontend/src/components/settings/sections.tsx
+  s_aebc98c38ceb75::t_08fed09359e56f 1-120
+frontend/src/historyCharts.ts
+  s_aebc98c38ceb75::t_b2e89b307c4945 1-383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6fed3471388c41d1cda7af6cfc12e667932ea80d",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
