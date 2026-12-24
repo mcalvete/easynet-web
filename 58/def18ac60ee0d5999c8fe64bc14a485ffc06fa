@@ -1,0 +1,39 @@
+backend/easynet_web/collector.py
+  s_aebc98c38ceb75::t_3afd36194c7d2d 129
+backend/easynet_web/easynet/client.py
+  s_aebc98c38ceb75::t_22ac4493d15536 35
+backend/easynet_web/api.py
+  s_aebc98c38ceb75::t_bc953722a117f8 3,75-79
+backend/easynet_web/easynet/settings.py
+  s_aebc98c38ceb75::t_6074d50e36e1c0 3,6-7,36,661-670,735-737
+backend/easynet_web/history/aggregate.py
+  s_aebc98c38ceb75::t_9d972f8e19a1ce 1,46-49,52-55,57-58,64,89
+backend/tests/test_equipment_settings.py
+  s_aebc98c38ceb75::t_65fd8c9d0e9003 5,415-445
+backend/tests/test_storage.py
+  s_aebc98c38ceb75::t_d1f4a7e75b833b 400-435
+frontend/src/App.tsx
+  s_aebc98c38ceb75::t_f3c5b8c476b070 77,81-85,195,200,279,287
+frontend/src/api.ts
+  s_aebc98c38ceb75::t_bc880f66047453 180,185-195
+frontend/src/components/HistoryView.tsx
+  s_aebc98c38ceb75::t_41a9024f5b5930 56,162-172,174-177,179-190,393-402
+frontend/src/components/SettingsView.tsx
+  s_aebc98c38ceb75::t_0f7ad45cf9746e 82,207,213,310,331,482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "58def18ac60ee0d5999c8fe64bc14a485ffc06fa",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
