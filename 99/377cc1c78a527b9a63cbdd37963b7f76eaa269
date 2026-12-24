@@ -1,0 +1,30 @@
+frontend/src/App.tsx
+  h_bea9d369a75f76 1-10,54-55,59-64,76,85-150,176-185,226-247
+frontend/src/locales/de.ts
+  h_bea9d369a75f76 133-137
+frontend/src/locales/en.ts
+  h_bea9d369a75f76 131-135
+frontend/src/locales/es.ts
+  h_bea9d369a75f76 136-140
+frontend/src/locales/fr.ts
+  h_bea9d369a75f76 134-138
+frontend/src/locales/it.ts
+  h_bea9d369a75f76 133-137
+frontend/src/locales/nl.ts
+  h_bea9d369a75f76 134-138
+frontend/src/locales/pl.ts
+  h_bea9d369a75f76 133-137
+frontend/src/styles.css
+  h_bea9d369a75f76 29,100,112-160,1270-1273,1455-1460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "99377cc1c78a527b9a63cbdd37963b7f76eaa269",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
