@@ -26,6 +26,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   background: #f4f6f8;
+  overscroll-behavior-y: contain;
 }
 
 button,
@@ -96,6 +97,7 @@ select:focus-visible {
 }
 
 .brand-mark {
+  position: relative;
   display: grid;
   width: 36px;
   height: 36px;
@@ -105,6 +107,55 @@ select:focus-visible {
   color: #fff;
   font-size: 18px;
   font-weight: 750;
+}
+
+.refresh-indicator {
+  --pull-distance: 0px;
+  position: fixed;
+  z-index: 100;
+  top: calc(72px + env(safe-area-inset-top, 0px) + 14px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgb(23 107 91 / 15%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 98%);
+  box-shadow: 0 8px 28px rgb(21 34 45 / 18%);
+  color: var(--accent-strong);
+  padding: 9px 15px;
+  font-size: 12px;
+  font-weight: 650;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(-12px + var(--pull-distance)));
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+}
+
+.refresh-indicator.visible {
+  opacity: 1;
+}
+
+.refresh-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+
+.refresh-spinner.spinning {
+  animation: easynet-spin 0.75s linear infinite;
+}
+
+@keyframes easynet-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 h1 {
@@ -1216,6 +1267,10 @@ main {
     height: 34px;
   }
 
+  .refresh-indicator {
+    top: calc(64px + env(safe-area-inset-top, 0px) + 12px);
+  }
+
   .status {
     max-width: 150px;
     padding: 7px 10px;
@@ -1394,6 +1449,12 @@ main {
 
   .status-label {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh-spinner.spinning {
+    animation-duration: 1.5s;
   }
 }
 
