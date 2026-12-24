@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from statistics import fmean
 from zoneinfo import ZoneInfo
@@ -43,23 +43,25 @@ def calculate_daily_energy(
     timezone = ZoneInfo(timezone_name)
     day_start = datetime.combine(day, datetime.min.time(), tzinfo=timezone)
     next_day = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=timezone)
-    expected = round((next_day - day_start).total_seconds() / 300)
+    # Subtracting two datetimes of one zone ignores DST, so compare them in UTC.
+    day_seconds = (next_day.astimezone(UTC) - day_start.astimezone(UTC)).total_seconds()
+    expected = round(day_seconds / 300)
+    clock_shift = day_seconds - 86400
     missing_intervals = 0
     for previous, current in pairwise(points):
-        hours = (current[0] - previous[0]).total_seconds() / 3600
-        seconds = hours * 3600
+        seconds = (current[0] - previous[0]).total_seconds()
+        # Samples carry local time: remove the clock change from the interval that spans it.
+        if clock_shift and previous[0].hour < 4:
+            seconds = min(seconds, seconds + clock_shift, key=lambda value: abs(value - 300))
         if seconds <= 0:
-            if expected != 288:
-                hours = 5 / 60
-            else:
-                continue
-        elif seconds > 7 * 60:
+            continue
+        if seconds > 7 * 60:
             missing_intervals += max(0, round(seconds / 300) - 1)
             continue
         for index in range(3):
             left, right = previous[index + 1], current[index + 1]
             if left is not None and right is not None:
-                totals[index] += fmean((left, right)) * hours
+                totals[index] += fmean((left, right)) * seconds / 3600
     received = len(points)
     if day != date.today():
         start_gap = max(0, round((points[0][0] - start).total_seconds() / 300))
@@ -84,6 +86,7 @@ def calculate_daily_energy(
                 electric_kwh=excluded.electric_kwh,
                 heating_kwh=excluded.heating_kwh,
                 cooling_kwh=excluded.cooling_kwh,
+                expected_samples=excluded.expected_samples,
                 received_samples=excluded.received_samples,
                 quality=excluded.quality,
                 calculated_at=CURRENT_TIMESTAMP

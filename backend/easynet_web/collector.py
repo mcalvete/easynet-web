@@ -126,7 +126,7 @@ class Collector:
     async def _annual_once(self) -> None:
         if not self.device_id:
             return
-        if self._annual_read_at and (datetime.now() - self._annual_read_at).seconds < 3600:
+        if self._annual_read_at and datetime.now() - self._annual_read_at < timedelta(hours=1):
             return
         try:
             settings_block = parse_block(await self.client.read_block(BLOCK_SETTINGS))

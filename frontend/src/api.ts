@@ -177,10 +177,20 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(detail || `API request failed with status ${response.status}`);
+    throw new Error(errorMessage(await response.text(), response.status));
   }
   return response.json() as Promise<T>;
+}
+
+export function errorMessage(body: string, status: number): string {
+  try {
+    const { detail } = JSON.parse(body) as { detail?: string | { message?: string } };
+    const message = typeof detail === 'string' ? detail : detail?.message;
+    if (message) return message;
+  } catch {
+    // Not an API error body, for instance a proxy error page.
+  }
+  return `API request failed with status ${status}`;
 }
 
 export async function getJson<T>(url: string): Promise<T> {

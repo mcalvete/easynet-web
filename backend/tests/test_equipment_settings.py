@@ -2,6 +2,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+import httpx
 import pytest
 from easynet_web.easynet.client import EasyNetError
 from easynet_web.easynet.settings import (
@@ -411,3 +412,34 @@ async def test_settings_block_read_retries_transient_easy_net_error(service: Any
 
     assert attempts == 2
     assert result["system"]["mode"] == 1
+
+
+@pytest.mark.asyncio
+async def test_clock_sync_accepts_a_minute_rollover(service: Any) -> None:
+    manager, _, database = service
+
+    # The fake pump clock reads 2026-11-26 12:30.
+    await manager.sync_clock(confirm=True, now=datetime(2026, 11, 26, 12, 29, 58))
+
+    assert database.records[-1]["success"] is True
+    with pytest.raises(SettingsApplyError):
+        await manager.sync_clock(confirm=True, now=datetime(2026, 11, 26, 12, 40))
+
+
+@pytest.mark.asyncio
+async def test_unreachable_equipment_is_not_retried_twice(
+    service: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, client, _ = service
+    attempts = 0
+
+    async def unreachable(_operation: int) -> list[str]:
+        nonlocal attempts
+        attempts += 1
+        raise EasyNetError("Easynet request timed out") from httpx.ConnectTimeout("x")
+
+    client.read_block = unreachable  # type: ignore[method-assign]
+
+    with pytest.raises(EasyNetError):
+        await manager.read_settings()
+    assert attempts == 1

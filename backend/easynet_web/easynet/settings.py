@@ -1,7 +1,9 @@
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
+
+import httpx
 
 from easynet_web.database import Database
 from easynet_web.easynet.client import EasyNetClient, EasyNetError
@@ -31,6 +33,7 @@ POOL_BLOCK_FIELDS = {
 SCHEDULE_BLOCKS = (2102, 2105, 2109, 2126)
 ALARM_BLOCKS = (2135, 1079)
 ALARM_RESET_REGISTER = 6755
+CLOCK_TOLERANCE = timedelta(minutes=2)
 READ_SOURCES: dict[str, tuple[int, str]] = {
     "system.mode": (2110, "KO"),
     "system.program": (2110, "OPK"),
@@ -655,21 +658,16 @@ class EquipmentSettingsService:
                 await self.client.write_register(mirror, value)
                 applied.append(f"clock.{key}.mirror")
             block = (await self._read_blocks((2102,)))["2102"]
-            actual = {
-                "day": parse_int16(block["CD"]),
-                "month": parse_int16(block["CMO"]),
-                "year": parse_int16(block["CY"]),
-                "hour": parse_int16(block["CH"]),
-                "minute": parse_int16(block["CM"]),
-            }
-            expected = {
-                "day": now.day,
-                "month": now.month,
-                "year": now.year % 100,
-                "hour": now.hour,
-                "minute": now.minute,
-            }
-            if actual != expected:
+            actual = datetime(
+                2000 + parse_int16(block["CY"]),
+                parse_int16(block["CMO"]),
+                parse_int16(block["CD"]),
+                parse_int16(block["CH"]),
+                parse_int16(block["CM"]),
+            )
+            expected = now.replace(second=0, microsecond=0)
+            # The pump clock keeps running while it is written and read back.
+            if abs(actual - expected) > CLOCK_TOLERANCE:
                 raise SettingsError(f"Clock verification failed: expected {expected}, got {actual}")
         except Exception as exc:
             self.database.record_equipment_change(
@@ -703,13 +701,6 @@ class EquipmentSettingsService:
             encoded.append((key, definition, definition.encode(value)))
         return encoded
 
-    async def _read_value(self, definition: SettingDefinition) -> BlockValue:
-        if definition.kind == "coil":
-            values = await self.client.read_coils(definition.address, 1)
-        else:
-            values = await self.client.read_registers(definition.address, 1)
-        return definition.decode(values[definition.address])
-
     @staticmethod
     def _setting_from_snapshot(
         snapshot: dict[str, object], key: str
@@ -741,8 +732,9 @@ class EquipmentSettingsService:
         for attempt in range(3):
             try:
                 return await self.client.read_block(operation)
-            except EasyNetError:
-                if attempt == 2:
+            except EasyNetError as exc:
+                # Connection failures were already retried by the client.
+                if attempt == 2 or isinstance(exc.__cause__, httpx.RequestError):
                     raise
                 await asyncio.sleep(0.2 * (attempt + 1))
         raise EasyNetError(f"Easynet operation {operation} failed")

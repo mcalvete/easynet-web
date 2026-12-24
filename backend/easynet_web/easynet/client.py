@@ -32,7 +32,7 @@ class EasyNetClient:
         self._http = httpx.AsyncClient(
             auth=(username, password) if username or password else None,
             headers={"Content-Type": "application/x-www-form-urlencoded"},
-            timeout=timeout_seconds,
+            timeout=httpx.Timeout(timeout_seconds, connect=min(5.0, timeout_seconds)),
             verify=verify_tls,
             follow_redirects=False,
         )

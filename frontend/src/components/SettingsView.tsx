@@ -79,6 +79,7 @@ function formatChange(key: string, value: Value, language: Language): string {
       translate(language, 'summer'),
       translate(language, 'auto'),
       translate(language, 'combined'),
+      translate(language, 'remote'),
     ][Number(value)] ?? String(value);
   }
   if (key.includes('.group_offsets.')) {
@@ -203,13 +204,13 @@ export function SettingsView({
   const settings = useQuery({
     queryKey: ['equipment-settings'],
     queryFn: () => getJson<EquipmentSettings>('/api/equipment/settings'),
-    retry: 1,
+    retry: false,
     enabled: section !== 'app' && section !== 'alarms',
   });
   const alarms = useQuery({
     queryKey: ['equipment-alarms'],
     queryFn: () => getJson<EquipmentAlarms>('/api/equipment/alarms'),
-    retry: 1,
+    retry: false,
     enabled: section === 'alarms',
   });
 
@@ -306,6 +307,7 @@ export function SettingsView({
   async function resetAlarms() {
     if (!window.confirm(t('resetAlarmConfirm'))) return;
     setSaving(true);
+    setError('');
     try {
       await postJson('/api/equipment/alarms/reset', { confirm: true });
       await alarms.refetch();
@@ -326,6 +328,7 @@ export function SettingsView({
       return;
     }
     setSaving(true);
+    setError('');
     try {
       await postJson('/api/equipment/clock/sync', { confirm: true });
       await settings.refetch();
@@ -476,7 +479,7 @@ export function SettingsView({
             <label className="settings-control">
               <span>{t('programMode')}</span>
               <select disabled={!editing} value={Number(value('system.program'))} onChange={(event) => set('system.program', Number(event.target.value))}>
-                {[t('winter'), t('summer'), t('auto'), t('combined')].map((label, index) => <option value={index} key={label}>{label}</option>)}
+                {[t('winter'), t('summer'), t('auto'), t('combined'), ...(settings.data.system.program === 4 ? [t('remote')] : [])].map((label, index) => <option value={index} key={label}>{label}</option>)}
               </select>
             </label>
           </div>

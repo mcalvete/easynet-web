@@ -53,6 +53,7 @@ export function HistoryView({ language }: { language: Language }) {
   const equipment = useQuery({
     queryKey: ['equipment-settings'],
     queryFn: () => getJson<EquipmentSettings>('/api/equipment/settings'),
+    retry: false,
   });
   const monthly = useQuery({
     queryKey: ['history-month', month],
@@ -158,22 +159,35 @@ export function HistoryView({ language }: { language: Language }) {
     [daily.data, language],
   );
 
+  // Only these values, so that the periodic state refresh does not redraw the chart
+  // and reset the user's zoom.
+  const dhwEnabled = state.data?.dhw_enabled ?? false;
+  const heatingEnabled = state.data?.heating_enabled ?? false;
+  const coolingEnabled = Boolean(equipment.data?.cooling.available && equipment.data.cooling.enabled);
+  const poolEnabled = Boolean(equipment.data?.pool.available && equipment.data.pool.enabled);
+  const configuredGroups = (state.data?.group_setpoints ?? [])
+    .map((setpoint, index) => (setpoint > 0 ? index : null))
+    .filter((index) => index !== null)
+    .join();
+
   const demandOption = useMemo<EChartsOption>(() => {
+    const history = demandHistory.data ?? [];
+    // Services that are off today still get a row on days when they asked for heat or cold.
+    const shown = (enabled: boolean, value: (point: DemandHistoryPoint) => number) =>
+      enabled || history.some((point) => value(point) !== 0);
     const pointRows = [
-      ...(state.data?.dhw_enabled ? [{ key: 'dhw', label: t('dhw'), color: '#b02be0', value: (point: DemandHistoryPoint) => point.demands.dhw ? 1 : 0 }] : []),
-      ...(state.data?.heating_enabled ? [{ key: 'heating', label: t('inertia'), color: '#df8d2f', value: (point: DemandHistoryPoint) => point.demands.heating ? 1 : 0 }] : []),
-      ...(equipment.data?.cooling.available && equipment.data.cooling.enabled ? [{ key: 'cooling', label: t('cooling'), color: '#337dcc', value: (point: DemandHistoryPoint) => point.demands.cooling ? 2 : 0 }] : []),
-      ...(equipment.data?.pool.available && equipment.data.pool.enabled ? [{ key: 'pool', label: t('pool'), color: '#18a08c', value: (point: DemandHistoryPoint) => point.demands.pool ? 1 : 0 }] : []),
-      ...(state.data?.group_setpoints
-        .map((setpoint, index) => ({ setpoint, index }))
-        .filter(({ setpoint }) => setpoint > 0)
-        .map(({ index }) => ({
-          key: `group-${index}`,
-          label: `${t('group')} ${index + 1}`,
-          color: '#6f42c1',
-          value: (point: DemandHistoryPoint) => point.group_demands[index] ?? 0,
-        })) ?? []),
-    ];
+      { key: 'dhw', label: t('dhw'), color: '#b02be0', enabled: dhwEnabled, value: (point: DemandHistoryPoint) => point.demands.dhw ? 1 : 0 },
+      { key: 'heating', label: t('inertia'), color: '#df8d2f', enabled: heatingEnabled, value: (point: DemandHistoryPoint) => point.demands.heating ? 1 : 0 },
+      { key: 'cooling', label: t('cooling'), color: '#337dcc', enabled: coolingEnabled, value: (point: DemandHistoryPoint) => point.demands.cooling ? 2 : 0 },
+      { key: 'pool', label: t('pool'), color: '#18a08c', enabled: poolEnabled, value: (point: DemandHistoryPoint) => point.demands.pool ? 1 : 0 },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        key: `group-${index}`,
+        label: `${t('group')} ${index + 1}`,
+        color: '#6f42c1',
+        enabled: configuredGroups.split(',').includes(String(index)),
+        value: (point: DemandHistoryPoint) => point.group_demands[index] ?? 0,
+      })),
+    ].filter((row) => shown(row.enabled, row.value));
     const rows = pointRows.map(({ label }) => label);
     const pointsByMinute = new Map<number, DemandHistoryPoint>();
     for (const point of demandHistory.data ?? []) {
@@ -376,7 +390,16 @@ export function HistoryView({ language }: { language: Language }) {
         },
       ],
     };
-  }, [daily.data, demandHistory.data, equipment.data, state.data, language]);
+  }, [
+    daily.data,
+    demandHistory.data,
+    dhwEnabled,
+    heatingEnabled,
+    coolingEnabled,
+    poolEnabled,
+    configuredGroups,
+    language,
+  ]);
 
   const monthlyOption = useMemo<EChartsOption>(
     () => ({

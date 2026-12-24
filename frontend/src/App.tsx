@@ -74,12 +74,15 @@ export function App() {
     refetchInterval: 60_000,
   });
   const initialLoading = !manualRefresh && fetchingQueries > 0 && !state.data;
+  const warning = state.data?.alarm.active || state.data?.emergency;
   const statusText = state.data
     ? state.data.alarm.active
       ? t('alarm')
-      : state.data.powered
-        ? t('operational')
-        : t('stopped')
+      : state.data.emergency
+        ? t('emergency')
+        : state.data.powered
+          ? t('operational')
+          : t('stopped')
     : '';
 
   const refresh = useCallback(async () => {
@@ -189,12 +192,12 @@ export function App() {
         <div className="app-bar-actions">
           {state.data && (
             <div
-              className={state.data.alarm.active ? 'status alarm' : 'status'}
+              className={warning ? 'status alarm' : 'status'}
               title={statusText}
               aria-label={statusText}
             >
               <span className="status-indicator" aria-hidden="true">
-                {state.data.alarm.active ? (
+                {warning ? (
                   <svg viewBox="0 0 24 24">
                     <path d="M12 8v5m0 3h.01M12 3 2 21h20L12 3Z" />
                   </svg>
@@ -273,7 +276,7 @@ export function App() {
             </Suspense>
           ) : state.isPending ? (
             <div className="loading compact">{t('connecting')}</div>
-          ) : state.isError || !state.data ? (
+          ) : !state.data ? (
             <section className="chart-card error">
               <h2>{t('unavailable')}</h2>
               <p>{t('unavailableBody')}</p>
@@ -281,7 +284,7 @@ export function App() {
             </section>
           ) : (
             <Overview
-              data={state.data}
+              data={state.isError ? { ...state.data, freshness: 'stale' } : state.data}
               temperatureUnit={config.data?.temperature_unit ?? 'c'}
               language={language}
             />

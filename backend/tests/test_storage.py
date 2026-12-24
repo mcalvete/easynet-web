@@ -397,6 +397,42 @@ async def test_backfill_stops_when_easynet_is_unreachable(tmp_path: Path) -> Non
     assert len(requested) == 1
 
 
+@pytest.mark.parametrize(
+    ("day", "times", "expected"),
+    [
+        # 02:00-03:00 does not exist.
+        (date(2026, 3, 29), [*range(0, 120, 5), *range(180, 1440, 5)], 276),
+        # Repeated hour, stamped as EasyNet does: 03:00 is written before going back.
+        (date(2026, 10, 25), [*range(0, 185, 5), *range(125, 1440, 5)], 300),
+    ],
+)
+def test_daylight_saving_days_are_complete(
+    tmp_path: Path, day: date, times: list[int], expected: int
+) -> None:
+    rows = [";".join(f"G{index}" for index in range(32))]
+    for minute in times:
+        clock = f"{day:%Y/%m/%d} {minute // 60:02d}:{minute % 60:02d}:00"
+        rows.append(";".join(["SERIAL", clock] + ["10"] * 30))
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    import_history_file(
+        database, device_id=device_id, day=day, source_path="/historic/x.csv", raw="\n".join(rows)
+    )
+
+    calculate_daily_energy(database, device_id, day, "Europe/Madrid")
+
+    with database.connect() as connection:
+        row = connection.execute("SELECT * FROM daily_energy").fetchone()
+    assert (row["expected_samples"], row["received_samples"], row["quality"]) == (
+        expected,
+        expected,
+        "complete",
+    )
+    # One kW during every five-minute interval of the day.
+    assert row["electric_kwh"] == round((expected - 1) / 12, 3)
+
+
 def test_app_config_is_persisted(tmp_path: Path) -> None:
     database = Database(tmp_path / "easynet.db")
     database.initialize()

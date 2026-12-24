@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
@@ -71,6 +72,11 @@ def _is_private_ipv4(host: str) -> bool:
 
 
 settings = get_settings()
+# Only this package follows LOG_LEVEL; at INFO httpx would log every EasyNet request.
+logging.basicConfig(format="%(levelname)s %(name)s: %(message)s")
+logging.getLogger("easynet_web").setLevel(
+    logging.getLevelNamesMapping().get(settings.log_level.upper(), logging.INFO)
+)
 database = Database(settings.database_absolute_path)
 collector = Collector(settings, database)
 equipment_settings = EquipmentSettingsService(collector.client, database)
