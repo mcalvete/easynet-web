@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_aebc98c38ceb75::t_8b045ff43d78c4 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "38b1e929755582cdbc001a62a7faa89bf6fc75a8",
+  "prompts": {},
+  "sessions": {
+    "s_aebc98c38ceb75": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "753b6465-c357-4acd-810a-d415c690f448",
+        "model": "unknown"
+      },
+      "human_author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
