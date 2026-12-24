@@ -3,6 +3,8 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from ipaddress import AddressValueError, IPv4Address
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException
 
@@ -50,6 +52,24 @@ def _csv_temperature(values: list[int], index: int) -> float | None:
     return None if value <= -999 else value
 
 
+def _configured_hostname() -> str:
+    return urlparse(settings.easynet_host).hostname or ""
+
+
+def _easynet_url(host: str) -> str:
+    """URL for a stored host; EASYNET_HOST keeps its own scheme and port."""
+    if host in ("", _configured_hostname()):
+        return settings.easynet_host
+    return f"https://{host}"
+
+
+def _is_private_ipv4(host: str) -> bool:
+    try:
+        return IPv4Address(host).is_private
+    except AddressValueError:
+        return False
+
+
 settings = get_settings()
 database = Database(settings.database_absolute_path)
 collector = Collector(settings, database)
@@ -62,7 +82,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     database.ensure_app_config(settings.easynet_host)
     stored_config = database.get_app_config()
     if stored_config:
-        await collector.client.set_host(f"https://{stored_config['easynet_ip']}")
+        await collector.client.set_host(_easynet_url(stored_config["easynet_ip"]))
     task = asyncio.create_task(collector.start())
     try:
         yield
@@ -88,17 +108,24 @@ def config() -> AppConfig:
     value = database.get_app_config()
     if value is None:
         raise HTTPException(status_code=503, detail="Configuration is unavailable")
+    value["easynet_ip"] = value["easynet_ip"] or _configured_hostname()
     return AppConfig.model_validate(value)
 
 
 @app.put("/api/config", response_model=AppConfig)
 async def update_config(value: AppConfig) -> AppConfig:
+    follows_environment = value.easynet_ip == _configured_hostname()
+    if not follows_environment and not _is_private_ipv4(value.easynet_ip):
+        raise HTTPException(
+            status_code=422,
+            detail="Easynet host must be a private IPv4 address or the EASYNET_HOST name",
+        )
     database.save_app_config(
         language=value.language,
         temperature_unit=value.temperature_unit,
-        easynet_ip=str(value.easynet_ip),
+        easynet_ip="" if follows_environment else value.easynet_ip,
     )
-    await collector.client.set_host(f"https://{value.easynet_ip}")
+    await collector.client.set_host(_easynet_url(value.easynet_ip))
     return value
 
 

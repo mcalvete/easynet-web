@@ -177,6 +177,43 @@ Every client must trust that CA:
 The certificate is a public trust anchor, not a private server key. Never
 publish EasyNet credentials or Caddy's private key.
 
+## Password protection (optional)
+
+The application has no login of its own: without this step, anyone who can
+reach it can read data and change heat pump settings. To require a password,
+let Caddy ask for it. Generate a hash (the command prompts for the password):
+
+```bash
+caddy hash-password
+```
+
+Create `/etc/caddy/easynet-auth.caddy` with `sudo editor`, using your own user
+name and the hash. Use `basicauth` instead of `basic_auth` on Caddy older than
+2.8, such as the 2.6 package of Raspberry Pi OS:
+
+```text
+@protected not path /manifest.webmanifest /icon*.png /icon*.svg /apple-touch-icon.png /favicon-32.png
+basic_auth @protected {
+	admin PASTE_THE_HASH_HERE
+}
+```
+
+The manifest and icons stay public because some browsers request them without
+the password, which would break installing the app.
+
+Then install the current Caddyfile (`Caddyfile` or `Caddyfile.http`, whichever
+you use), which imports that file when it exists, and apply it:
+
+```bash
+sudo chown root:caddy /etc/caddy/easynet-auth.caddy
+sudo chmod 640 /etc/caddy/easynet-auth.caddy
+sudo install -m 644 /opt/easynet-web/deploy/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl restart caddy
+```
+
+Over plain HTTP the password travels unencrypted, so use HTTPS. The HTTPS
+`curl` check then needs `--user admin` as well.
+
 ## Verification
 
 ```bash

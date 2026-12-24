@@ -1,6 +1,5 @@
 from datetime import date, datetime
 from enum import StrEnum
-from ipaddress import IPv4Address
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -74,7 +73,7 @@ class CollectorHealth(BaseModel):
 class AppConfig(BaseModel):
     language: str = "es"
     temperature_unit: str = "c"
-    easynet_ip: IPv4Address
+    easynet_ip: str
 
     @field_validator("language")
     @classmethod
@@ -92,10 +91,8 @@ class AppConfig(BaseModel):
 
     @field_validator("easynet_ip")
     @classmethod
-    def validate_private_ip(cls, value: IPv4Address) -> IPv4Address:
-        if not value.is_private:
-            raise ValueError("Easynet IP must be private")
-        return value
+    def normalize_host(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class EquipmentSystemSettings(BaseModel):

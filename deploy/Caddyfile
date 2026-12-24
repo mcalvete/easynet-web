@@ -2,6 +2,9 @@
 	tls internal
 	encode zstd gzip
 
+	# Optional password protection, see deploy/README.md
+	import /etc/caddy/easynet-auth*.caddy
+
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8000
 	}

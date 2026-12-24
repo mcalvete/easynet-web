@@ -220,6 +220,7 @@ class Database:
         )
 
     def ensure_app_config(self, easynet_host: str) -> None:
+        """Create the configuration row. An empty easynet_ip follows EASYNET_HOST."""
         from urllib.parse import urlparse
 
         hostname = urlparse(easynet_host).hostname
@@ -227,10 +228,12 @@ class Database:
             raise ValueError("Easynet host does not contain an IP")
         with self.connect() as connection:
             connection.execute(
-                """
-                INSERT OR IGNORE INTO app_config(id, easynet_ip)
-                VALUES (1, ?)
-                """,
+                "INSERT OR IGNORE INTO app_config(id, easynet_ip) VALUES (1, '')"
+            )
+            # Earlier versions copied the EASYNET_HOST name here, which dropped its
+            # scheme and port and ignored later changes to the variable.
+            connection.execute(
+                "UPDATE app_config SET easynet_ip = '' WHERE id = 1 AND lower(easynet_ip) = ?",
                 (hostname,),
             )
 
@@ -290,12 +293,20 @@ class Database:
             row = connection.execute("SELECT id FROM devices ORDER BY id LIMIT 1").fetchone()
         return int(row["id"]) if row else None
 
-    def has_history_day(self, device_id: int, day: str) -> bool:
+    def has_final_history_day(self, device_id: int, day: str) -> bool:
+        """Whether the closed day's backup file was imported and then aggregated.
+
+        Imports of the current day's file are partial and do not count.
+        """
         with self.connect() as connection:
             row = connection.execute(
                 """
-                SELECT 1 FROM source_files
-                WHERE device_id = ? AND day = ?
+                SELECT 1 FROM source_files AS source
+                JOIN daily_energy AS energy
+                    ON energy.device_id = source.device_id AND energy.day = source.day
+                WHERE source.device_id = ? AND source.day = ?
+                    AND source.path LIKE '/historic/backup/%'
+                    AND energy.calculated_at >= source.imported_at
                 LIMIT 1
                 """,
                 (device_id, day),
