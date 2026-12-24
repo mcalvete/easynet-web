@@ -202,8 +202,6 @@ class DailyEnergy(BaseModel):
     expected_samples: int = 288
     received_samples: int
     quality: DataQuality
-    native_electric_kwh: float | None = None
-    difference_percent: float | None = None
 
 
 class MonthlyEnergy(BaseModel):
@@ -220,9 +218,7 @@ class YearlyEnergyMonth(BaseModel):
     complete_days: int
     incomplete_days: int
     dhw_kwh: float
-    heating_kwh: float
     pool_kwh: float
-    cooling_kwh: float
     passive_cooling_kwh: float
     electric_auxiliary_kwh: float
     spf: float

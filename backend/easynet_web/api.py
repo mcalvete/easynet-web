@@ -316,8 +316,6 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
                 expected_samples=row["expected_samples"],
                 received_samples=row["received_samples"],
                 quality=row["quality"],
-                native_electric_kwh=row["native_electric_kwh"],
-                difference_percent=row["difference_percent"],
             )
             for row in rows
         ]

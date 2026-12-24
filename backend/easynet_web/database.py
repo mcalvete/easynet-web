@@ -1,5 +1,7 @@
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from easynet_web.models import CurrentState, DemandHistoryPoint
@@ -68,8 +70,6 @@ CREATE TABLE IF NOT EXISTS daily_energy (
     expected_samples INTEGER NOT NULL DEFAULT 288,
     received_samples INTEGER NOT NULL,
     quality TEXT NOT NULL,
-    native_electric_kwh REAL,
-    difference_percent REAL,
     calculated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(device_id, day)
 ) WITHOUT ROWID;
@@ -92,15 +92,6 @@ CREATE TABLE IF NOT EXISTS native_monthly_energy (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(device_id, year, month)
 ) WITHOUT ROWID;
-
-CREATE TABLE IF NOT EXISTS collector_runs (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,
-    status TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    finished_at TEXT,
-    error TEXT
-);
 
 CREATE TABLE IF NOT EXISTS app_config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -132,13 +123,19 @@ class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """A connection that commits on success, rolls back on error and is closed."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 30000")
-        return connection
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA busy_timeout = 30000")
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def initialize(self) -> None:
         with self.connect() as connection:
