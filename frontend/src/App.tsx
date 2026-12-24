@@ -1,5 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import {
+  type CSSProperties,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppConfig, CurrentState, getJson } from './api';
 import { Overview } from './components/Overview';
 import { translate } from './i18n';
@@ -43,9 +51,17 @@ function HistoryIcon() {
 }
 
 export function App() {
+  const queryClient = useQueryClient();
+  const fetchingQueries = useIsFetching();
   const [view, setView] = useState<View>('overview');
   const [settingsSection, setSettingsSection] = useState('app');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [manualRefresh, setManualRefresh] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const refreshing = manualRefresh;
+  const refreshInProgress = useRef(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const pullDistanceRef = useRef(0);
   const config = useQuery({
     queryKey: ['config'],
     queryFn: () => getJson<AppConfig>('/api/config'),
@@ -57,6 +73,7 @@ export function App() {
     queryFn: () => getJson<CurrentState>('/api/state'),
     refetchInterval: 60_000,
   });
+  const initialLoading = !manualRefresh && fetchingQueries > 0 && !state.data;
   const statusText = state.data
     ? state.data.alarm.active
       ? t('alarm')
@@ -64,6 +81,72 @@ export function App() {
         ? t('operational')
         : t('stopped')
     : '';
+
+  const refresh = useCallback(async () => {
+    if (refreshInProgress.current) return;
+    refreshInProgress.current = true;
+    setManualRefresh(true);
+    try {
+      await queryClient.refetchQueries({ type: 'active' });
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+    } finally {
+      setManualRefresh(false);
+      refreshInProgress.current = false;
+    }
+  }, [queryClient]);
+
+  useEffect(() => {
+    const resetPull = () => {
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+      touchStart.current = null;
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      if (
+        menuOpen ||
+        refreshInProgress.current ||
+        window.scrollY > 0 ||
+        event.touches.length !== 1 ||
+        document.querySelector('[aria-modal="true"]')
+      ) {
+        touchStart.current = null;
+        return;
+      }
+      touchStart.current = {
+        x: event.touches[0].clientX,
+        y: event.touches[0].clientY,
+      };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!touchStart.current || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const vertical = touch.clientY - touchStart.current.y;
+      const horizontal = Math.abs(touch.clientX - touchStart.current.x);
+      if (vertical <= 0 || horizontal > vertical) {
+        resetPull();
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+      const distance = Math.min(96, vertical * 0.45);
+      pullDistanceRef.current = distance;
+      setPullDistance(distance);
+    };
+    const onTouchEnd = () => {
+      const shouldRefresh = pullDistanceRef.current >= 64;
+      resetPull();
+      if (shouldRefresh) void refresh();
+    };
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', resetPull, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', resetPull);
+    };
+  }, [menuOpen, refresh]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -90,7 +173,16 @@ export function App() {
   return (
     <div className="app">
       <header className="app-bar">
-        <button className="brand" onClick={() => navigate('overview')} aria-label={t('overview')}>
+        <button
+          className="brand"
+          onClick={() => {
+            if (view === 'overview') void refresh();
+            else navigate('overview');
+          }}
+          aria-label={t('overview')}
+          aria-busy={refreshing}
+          title={view === 'overview' ? t('refresh') : t('overview')}
+        >
           <div className="brand-mark">E</div>
           <h1>Easynet</h1>
         </button>
@@ -131,6 +223,28 @@ export function App() {
           </button>
         </div>
       </header>
+      {(pullDistance > 0 || refreshing || initialLoading) && (
+        <div
+          className="refresh-indicator visible"
+          style={{ '--pull-distance': `${pullDistance}px` } as CSSProperties}
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            className={refreshing ? 'refresh-spinner spinning' : 'refresh-spinner'}
+            aria-hidden="true"
+          />
+          <span>
+            {initialLoading
+              ? t('loadingData')
+              : refreshing
+                ? t('refreshing')
+              : pullDistance >= 64
+                ? t('releaseToRefresh')
+                : t('pullToRefresh')}
+          </span>
+        </div>
+      )}
 
       <main>
         <div className="content">

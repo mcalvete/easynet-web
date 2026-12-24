@@ -133,6 +133,11 @@ export const messages: Record<string, string> = {
   unavailableBody:
     'Easynet no responde o los datos recibidos no son válidos. Inténtalo de nuevo.',
   retry: 'Reintentar',
+  refresh: 'Actualizar datos',
+  loadingData: 'Cargando datos…',
+  refreshing: 'Actualizando datos…',
+  pullToRefresh: 'Desliza para actualizar',
+  releaseToRefresh: 'Suelta para actualizar',
   operational: 'Bomba operativa',
   stopped: 'Bomba apagada',
   alarm: 'Alarma activa',
