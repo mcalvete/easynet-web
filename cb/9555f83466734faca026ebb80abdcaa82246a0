@@ -1,0 +1,18 @@
+backend/easynet_web/api.py
+  h_bea9d369a75f76 214-223
+backend/easynet_web/database.py
+  h_bea9d369a75f76 288-299
+backend/tests/test_storage.py
+  h_bea9d369a75f76 108-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cb9555f83466734faca026ebb80abdcaa82246a0",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
