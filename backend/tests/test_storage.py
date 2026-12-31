@@ -105,6 +105,24 @@ def test_current_state_snapshot_stores_demand_history(tmp_path: Path) -> None:
     assert json.loads(row["group_demands_json"]) == [1, 2, 0, 0, 0]
 
 
+def test_daily_electric_value_is_available_for_state_fallback(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    with database.connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO daily_energy(
+                device_id, day, electric_kwh, heating_kwh, cooling_kwh,
+                expected_samples, received_samples, quality
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (device_id, "2026-12-31", 9.579, 58.855, 0, 288, 218, "estimated"),
+        )
+
+    assert database.get_daily_electric_kwh(device_id, "2026-12-31") == 9.579
+
+
 @pytest.mark.asyncio
 async def test_collector_keeps_demands_when_energy_read_fails(tmp_path: Path) -> None:
     database = Database(tmp_path / "easynet.db")

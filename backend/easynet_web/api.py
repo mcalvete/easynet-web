@@ -211,6 +211,16 @@ def state() -> CurrentState:
     value = database.get_current_state(device_id) if device_id is not None else None
     if value is None:
         raise HTTPException(status_code=503, detail="No current Easynet reading is available")
+    if device_id is not None:
+        measured_today = database.get_daily_electric_kwh(device_id, date.today().isoformat())
+        if measured_today is not None and measured_today > value.energy.today_kwh:
+            value = value.model_copy(
+                update={
+                    "energy": value.energy.model_copy(
+                        update={"today_kwh": measured_today}
+                    )
+                }
+            )
     if (datetime.now() - value.observed_at).total_seconds() > settings.collect_interval_seconds * 3:
         value = value.model_copy(update={"freshness": DataFreshness.stale})
     return value

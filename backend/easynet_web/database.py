@@ -285,6 +285,18 @@ class Database:
             ).fetchone()
         return CurrentState.model_validate(json.loads(row["payload_json"])) if row else None
 
+    def get_daily_electric_kwh(self, device_id: int, day: str) -> float | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT electric_kwh
+                FROM daily_energy
+                WHERE device_id = ? AND day = ?
+                """,
+                (device_id, day),
+            ).fetchone()
+        return float(row["electric_kwh"]) if row else None
+
     def get_first_device_id(self) -> int | None:
         with self.connect() as connection:
             row = connection.execute("SELECT id FROM devices ORDER BY id LIMIT 1").fetchone()
