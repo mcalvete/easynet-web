@@ -2,9 +2,10 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
-from easynet_web.models import CurrentState, DemandHistoryPoint
+from easynet_web.models import CurrentState, DemandHistoryPoint, EnergyReading
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -79,6 +80,19 @@ CREATE TABLE IF NOT EXISTS daily_energy_offsets (
     day TEXT NOT NULL,
     electric_kwh REAL NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(device_id, day)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS native_daily_energy (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    electric_kwh REAL NOT NULL,
+    dhw_kwh REAL NOT NULL,
+    heating_kwh REAL NOT NULL,
+    pool_kwh REAL NOT NULL,
+    cooling_kwh REAL NOT NULL,
+    finalized INTEGER NOT NULL DEFAULT 0 CHECK (finalized IN (0, 1)),
     PRIMARY KEY(device_id, day)
 ) WITHOUT ROWID;
 
@@ -223,6 +237,50 @@ class Database:
                 """,
                 (device_id, state.observed_at.isoformat(), state.model_dump_json()),
             )
+            offset_row = connection.execute(
+                """
+                SELECT electric_kwh
+                FROM daily_energy_offsets
+                WHERE device_id = ? AND day = ?
+                """,
+                (device_id, state.observed_at.date().isoformat()),
+            ).fetchone()
+            current_offset = (
+                float(offset_row["electric_kwh"]) if offset_row is not None else 0.0
+            )
+            connection.execute(
+                """
+                INSERT INTO native_daily_energy(
+                    device_id, day, observed_at, electric_kwh,
+                    dhw_kwh, heating_kwh, pool_kwh, cooling_kwh
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, day) DO UPDATE SET
+                    observed_at=excluded.observed_at,
+                    electric_kwh=excluded.electric_kwh,
+                    dhw_kwh=excluded.dhw_kwh,
+                    heating_kwh=excluded.heating_kwh,
+                    pool_kwh=excluded.pool_kwh,
+                    cooling_kwh=excluded.cooling_kwh
+                """,
+                (
+                    device_id,
+                    state.observed_at.date().isoformat(),
+                    state.observed_at.isoformat(),
+                    round(state.energy.today_kwh + current_offset, 3),
+                    state.energy.today_dhw_kwh,
+                    state.energy.today_heating_kwh,
+                    state.energy.today_pool_kwh,
+                    state.energy.today_cooling_kwh,
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE native_daily_energy
+                SET finalized=1
+                WHERE device_id = ? AND day < ?
+                """,
+                (device_id, state.observed_at.date().isoformat()),
+            )
             self._save_demand_snapshot(
                 connection,
                 device_id,
@@ -232,6 +290,57 @@ class Database:
                     demands=state.demands,
                     group_demands=state.group_demands,
                 ),
+            )
+
+    def save_native_daily_snapshot(
+        self,
+        device_id: int,
+        observed_at: datetime,
+        energy: EnergyReading,
+    ) -> None:
+        with self.connect() as connection:
+            day = observed_at.date().isoformat()
+            offset_row = connection.execute(
+                """
+                SELECT electric_kwh
+                FROM daily_energy_offsets
+                WHERE device_id = ? AND day = ?
+                """,
+                (device_id, day),
+            ).fetchone()
+            offset = float(offset_row["electric_kwh"]) if offset_row is not None else 0.0
+            connection.execute(
+                """
+                INSERT INTO native_daily_energy(
+                    device_id, day, observed_at, electric_kwh,
+                    dhw_kwh, heating_kwh, pool_kwh, cooling_kwh
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, day) DO UPDATE SET
+                    observed_at=excluded.observed_at,
+                    electric_kwh=excluded.electric_kwh,
+                    dhw_kwh=excluded.dhw_kwh,
+                    heating_kwh=excluded.heating_kwh,
+                    pool_kwh=excluded.pool_kwh,
+                    cooling_kwh=excluded.cooling_kwh
+                """,
+                (
+                    device_id,
+                    day,
+                    observed_at.isoformat(),
+                    round(energy.today_kwh + offset, 3),
+                    energy.today_dhw_kwh,
+                    energy.today_heating_kwh,
+                    energy.today_pool_kwh,
+                    energy.today_cooling_kwh,
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE native_daily_energy
+                SET finalized=1
+                WHERE device_id = ? AND day < ?
+                """,
+                (device_id, day),
             )
 
     def save_demand_snapshot(

@@ -175,6 +175,46 @@ def test_daily_values_reconcile_to_native_month_total() -> None:
     assert round(sum(day.heating_kwh for day in days), 3) == 101.7
 
 
+def test_native_daily_snapshot_finalizes_previous_day(tmp_path: Path) -> None:
+    database = Database(tmp_path / "easynet.db")
+    database.initialize()
+    device_id = database.upsert_device("SANITIZED")
+    database.save_native_daily_snapshot(
+        device_id,
+        datetime(2027, 1, 2, 23, 59, 50),
+        EnergyReading(
+            today_kwh=14.8,
+            month_kwh=0,
+            today_dhw_kwh=2.1,
+            today_heating_kwh=75.4,
+            today_pool_kwh=0,
+            today_cooling_kwh=0,
+        ),
+    )
+    database.save_native_daily_snapshot(
+        device_id,
+        datetime(2027, 1, 3, 0, 0, 10),
+        EnergyReading(
+            today_kwh=0,
+            month_kwh=0,
+            today_dhw_kwh=0,
+            today_heating_kwh=0,
+            today_pool_kwh=0,
+            today_cooling_kwh=0,
+        ),
+    )
+
+    with database.connect() as connection:
+        exact = connection.execute(
+            "SELECT * FROM native_daily_energy WHERE day = ?",
+            ("2027-01-02",),
+        ).fetchone()
+
+    assert exact is not None
+    assert exact["finalized"] == 1
+    assert exact["electric_kwh"] == 14.8
+
+
 @pytest.mark.asyncio
 async def test_collector_keeps_demands_when_energy_read_fails(tmp_path: Path) -> None:
     database = Database(tmp_path / "easynet.db")

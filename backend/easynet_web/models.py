@@ -11,6 +11,7 @@ class DataFreshness(StrEnum):
 
 
 class DataQuality(StrEnum):
+    exact = "exact"
     complete = "complete"
     incomplete = "incomplete"
     estimated = "estimated"

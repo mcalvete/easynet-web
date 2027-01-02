@@ -24,6 +24,7 @@ from easynet_web.easynet.decoder import (
     RegisterSet,
     decode_annual_energy,
     decode_current_month_energy,
+    decode_daily_energy,
     decode_demand_snapshot,
     decode_state,
     parse_block,
@@ -54,10 +55,15 @@ class Collector:
         self.device_id: int | None = None
         self._backfilled_on: date | None = None
         self._annual_read_at: datetime | None = None
+        self._include_pumps = False
 
     async def start(self) -> None:
         await self._state_once()
-        await asyncio.gather(self._state_loop(), self._history_loop())
+        await asyncio.gather(
+            self._state_loop(),
+            self._history_loop(),
+            self._rollover_loop(),
+        )
 
     async def stop(self) -> None:
         await self.client.close()
@@ -71,6 +77,9 @@ class Collector:
                 self.serial = serial
                 self.device_id = self.database.upsert_device(serial)
             demands_block = await self.client.read_block(BLOCK_DEMANDS)
+            self._include_pumps = (
+                parse_int16(demands_block[31]) == 1
+            )
             demand_snapshot = decode_demand_snapshot(demands_block)
             self.database.save_demand_snapshot(self.device_id, demand_snapshot)
             registers = await self.client.read_registers(6100, 2)
@@ -114,6 +123,32 @@ class Collector:
             except Exception:
                 LOGGER.exception("History collection failed")
             await asyncio.sleep(self.settings.history_interval_seconds)
+
+    async def _rollover_loop(self) -> None:
+        while True:
+            now = datetime.now()
+            near_rollover = (
+                now.hour == 23 and now.minute >= 55
+            ) or (
+                now.hour == 0 and now.minute < 5
+            )
+            if near_rollover and self.device_id is not None:
+                try:
+                    energy = decode_daily_energy(
+                        await self.client.read_block(BLOCK_ENERGY_TODAY),
+                        include_pumps=self._include_pumps,
+                    )
+                    self.database.save_native_daily_snapshot(
+                        self.device_id,
+                        datetime.now(),
+                        energy,
+                    )
+                except Exception:
+                    LOGGER.exception("Native daily counter capture failed")
+                delay = self.settings.rollover_interval_seconds
+            else:
+                delay = 60
+            await asyncio.sleep(delay)
 
     async def _history_cycle(self) -> None:
         # Repeated daily so that outages longer than one day are also recovered.

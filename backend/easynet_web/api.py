@@ -26,6 +26,7 @@ from easynet_web.models import (
     CurrentState,
     DailyEnergy,
     DataFreshness,
+    DataQuality,
     DemandHistoryPoint,
     EquipmentAlarmsResponse,
     EquipmentSettingsApplyRequest,
@@ -322,6 +323,7 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
     device_id = database.get_first_device_id()
     days: list[DailyEnergy] = []
     native_row = None
+    exact_rows = []
     if device_id is not None:
         with database.connect() as connection:
             rows = connection.execute(
@@ -340,6 +342,16 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
                 """,
                 (device_id, year, month),
             ).fetchone()
+            exact_rows = connection.execute(
+                """
+                SELECT day, electric_kwh, dhw_kwh, heating_kwh,
+                       pool_kwh, cooling_kwh
+                FROM native_daily_energy
+                WHERE device_id = ? AND substr(day, 1, 7) = ?
+                  AND finalized = 1
+                """,
+                (device_id, f"{year:04d}-{month:02d}"),
+            ).fetchall()
         days = [
             DailyEnergy(
                 day=row["day"],
@@ -362,16 +374,57 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
                 for day in days
                 if current_day is None or day.day.day < current_day
             ]
+            exact_by_day = {row["day"]: row for row in exact_rows}
+            for day in completed_days:
+                exact = exact_by_day.get(day.day.isoformat())
+                if exact is not None:
+                    day.electric_kwh = float(exact["electric_kwh"])
+                    day.heating_kwh = round(
+                        float(exact["dhw_kwh"])
+                        + float(exact["heating_kwh"])
+                        + float(exact["pool_kwh"]),
+                        3,
+                    )
+                    day.cooling_kwh = float(exact["cooling_kwh"])
+                    day.quality = DataQuality.exact
+            reconciled_days = [
+                day
+                for day in completed_days
+                if day.day.isoformat() not in exact_by_day
+            ]
             _reconcile_energy_values(
-                completed_days,
-                electric_target=float(native_row["electric_kwh"]),
-                heating_target=float(
+                reconciled_days,
+                electric_target=round(
+                    float(native_row["electric_kwh"])
+                    - sum(
+                        float(exact_by_day[day.day.isoformat()]["electric_kwh"])
+                        for day in completed_days
+                        if day.day.isoformat() in exact_by_day
+                    ),
+                    3,
+                ),
+                heating_target=round(
                     native_row["dhw_kwh"]
                     + native_row["heating_kwh"]
                     + native_row["pool_kwh"]
+                    - sum(
+                        float(exact_by_day[day.day.isoformat()]["dhw_kwh"])
+                        + float(exact_by_day[day.day.isoformat()]["heating_kwh"])
+                        + float(exact_by_day[day.day.isoformat()]["pool_kwh"])
+                        for day in completed_days
+                        if day.day.isoformat() in exact_by_day
+                    ),
+                    3,
                 ),
-                cooling_target=float(
-                    native_row["cooling_kwh"] + native_row["passive_cooling_kwh"]
+                cooling_target=round(
+                    native_row["cooling_kwh"]
+                    + native_row["passive_cooling_kwh"]
+                    - sum(
+                        float(exact_by_day[day.day.isoformat()]["cooling_kwh"])
+                        for day in completed_days
+                        if day.day.isoformat() in exact_by_day
+                    ),
+                    3,
                 ),
             )
             if current_day is not None:

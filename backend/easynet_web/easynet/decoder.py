@@ -185,6 +185,20 @@ def decode_state(
     )
 
 
+def decode_daily_energy(fields: list[str], *, include_pumps: bool) -> EnergyReading:
+    parsed = parse_block(fields)
+    return EnergyReading(
+        today_kwh=_energy_to_kwh(parsed, "D", include_pumps),
+        month_kwh=0,
+        today_dhw_kwh=_energy_fields_to_kwh(parsed, ("DA",), "DAU"),
+        today_heating_kwh=_energy_fields_to_kwh(parsed, ("DH",), "DAU"),
+        today_pool_kwh=_energy_fields_to_kwh(parsed, ("DP",), "DAU"),
+        today_cooling_kwh=_energy_fields_to_kwh(
+            parsed, ("DAC", "DPC"), "DAU"
+        ),
+    )
+
+
 def _power_multiplier(demands: list[str]) -> int:
     power_units = parse_analog(_block_value(demands, 0, "power unit"))
     multiplier = {1: 1, 2: 100, 3: 1000}.get(power_units)

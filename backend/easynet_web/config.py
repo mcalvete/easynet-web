@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     easynet_password: SecretStr = SecretStr("")
     database_path: Path = Path("./data/easynet.db")
     collect_interval_seconds: int = Field(default=60, ge=10, le=3600)
+    rollover_interval_seconds: int = Field(default=10, ge=5, le=60)
     history_interval_seconds: int = Field(default=300, ge=60, le=3600)
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
