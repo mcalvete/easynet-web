@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS daily_energy (
     PRIMARY KEY(device_id, day)
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS daily_energy_offsets (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    electric_kwh REAL NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(device_id, day)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS native_monthly_energy (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
     year INTEGER NOT NULL,
@@ -153,6 +161,57 @@ class Database:
 
     def save_current_state(self, device_id: int, state: CurrentState) -> None:
         with self.connect() as connection:
+            previous = connection.execute(
+                """
+                SELECT observed_at, payload_json
+                FROM current_state
+                WHERE device_id = ?
+                """,
+                (device_id,),
+            ).fetchone()
+            if previous is not None:
+                previous_state = CurrentState.model_validate(
+                    json.loads(previous["payload_json"])
+                )
+                current_day = state.observed_at.date()
+                previous_day = previous_state.observed_at.date()
+                if current_day == previous_day:
+                    offset_row = connection.execute(
+                        """
+                        SELECT electric_kwh
+                        FROM daily_energy_offsets
+                        WHERE device_id = ? AND day = ?
+                        """,
+                        (device_id, current_day.isoformat()),
+                    ).fetchone()
+                    existing_offset = (
+                        float(offset_row["electric_kwh"]) if offset_row is not None else 0.0
+                    )
+                    previous_effective = (
+                        previous_state.energy.today_kwh + existing_offset
+                    )
+                    if (
+                        state.energy.today_kwh + 0.2
+                        < previous_state.energy.today_kwh
+                    ):
+                        adjusted_offset = max(
+                            0.0, previous_effective - state.energy.today_kwh
+                        )
+                        connection.execute(
+                            """
+                            INSERT INTO daily_energy_offsets(
+                                device_id, day, electric_kwh
+                            ) VALUES (?, ?, ?)
+                            ON CONFLICT(device_id, day) DO UPDATE SET
+                                electric_kwh=excluded.electric_kwh,
+                                updated_at=CURRENT_TIMESTAMP
+                            """,
+                            (
+                                device_id,
+                                current_day.isoformat(),
+                                round(adjusted_offset, 3),
+                            ),
+                        )
             connection.execute(
                 """
                 INSERT INTO current_state(device_id, observed_at, payload_json)
@@ -285,17 +344,17 @@ class Database:
             ).fetchone()
         return CurrentState.model_validate(json.loads(row["payload_json"])) if row else None
 
-    def get_daily_electric_kwh(self, device_id: int, day: str) -> float | None:
+    def get_daily_energy_offset(self, device_id: int, day: str) -> float:
         with self.connect() as connection:
             row = connection.execute(
                 """
                 SELECT electric_kwh
-                FROM daily_energy
+                FROM daily_energy_offsets
                 WHERE device_id = ? AND day = ?
                 """,
                 (device_id, day),
             ).fetchone()
-        return float(row["electric_kwh"]) if row else None
+        return float(row["electric_kwh"]) if row else 0.0
 
     def get_first_device_id(self) -> int | None:
         with self.connect() as connection:

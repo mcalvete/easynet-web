@@ -105,22 +105,40 @@ def test_current_state_snapshot_stores_demand_history(tmp_path: Path) -> None:
     assert json.loads(row["group_demands_json"]) == [1, 2, 0, 0, 0]
 
 
-def test_daily_electric_value_is_available_for_state_fallback(tmp_path: Path) -> None:
+def test_daily_energy_offset_tracks_native_counter_reset(tmp_path: Path) -> None:
     database = Database(tmp_path / "easynet.db")
     database.initialize()
     device_id = database.upsert_device("SANITIZED")
-    with database.connect() as connection:
-        connection.execute(
-            """
-            INSERT INTO daily_energy(
-                device_id, day, electric_kwh, heating_kwh, cooling_kwh,
-                expected_samples, received_samples, quality
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (device_id, "2026-12-31", 9.579, 58.855, 0, 288, 218, "estimated"),
-        )
+    before = CurrentState(
+        observed_at=datetime(2026, 12, 31, 17, 24),
+        powered=True,
+        emergency=False,
+        program=0,
+        dhw_enabled=True,
+        heating_enabled=True,
+        production={},
+        demands={"dhw": False, "heating": True, "cooling": False, "pool": False},
+        group_demands=[1, 0, 0, 0, 0],
+        temperatures={},
+        pressures={},
+        group_setpoints=[],
+        power=PowerReading(electric_w=1000, heating_w=6000, cooling_w=0, cop=6),
+        energy=EnergyReading(today_kwh=9.7, month_kwh=366.1),
+        alarm=Alarm(),
+        freshness=DataFreshness.live,
+    )
+    after = before.model_copy(
+        update={
+            "observed_at": datetime(2026, 12, 31, 18, 14),
+            "power": PowerReading(electric_w=1000, heating_w=6000, cooling_w=0, cop=6),
+            "energy": EnergyReading(today_kwh=1.1, month_kwh=366.1),
+        }
+    )
 
-    assert database.get_daily_electric_kwh(device_id, "2026-12-31") == 9.579
+    database.save_current_state(device_id, before)
+    database.save_current_state(device_id, after)
+
+    assert database.get_daily_energy_offset(device_id, "2026-12-31") == 8.6
 
 
 @pytest.mark.asyncio
