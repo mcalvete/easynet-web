@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { EChartsOption } from 'echarts';
-import { CurrentState, HistoryPoint, getJson } from '../api';
+import { CurrentState, HistoryPoint, HistoryRange, getJson } from '../api';
 import { Language, languageLocales, translate } from '../i18n';
 import { convertTemperature, TemperatureUnit } from '../units';
 import { EChart } from './EChart';
@@ -38,6 +38,12 @@ export function TemperatureView({
     queryKey: ['temperature-history', day],
     queryFn: () => getJson<HistoryPoint[]>(`/api/history/daily?day=${day}`),
   });
+  const ranges = useQuery({
+    queryKey: ['history-range'],
+    queryFn: () => getJson<HistoryRange>('/api/history/range'),
+  });
+  const minDay = ranges.data?.daily_min ?? todayIso();
+  const maxDay = ranges.data?.daily_max ?? todayIso();
 
   const sensors = state
     ? [
@@ -164,7 +170,8 @@ export function TemperatureView({
           <LocalizedDateInput
             label={t('day')}
             value={day}
-            max={todayIso()}
+            min={minDay}
+            max={maxDay}
             language={language}
             onChange={setDay}
           />

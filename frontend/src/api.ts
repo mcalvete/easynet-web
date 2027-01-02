@@ -85,6 +85,15 @@ export interface YearlyEnergy {
   months: YearlyEnergyMonth[];
 }
 
+export interface HistoryRange {
+  daily_min: string | null;
+  daily_max: string | null;
+  demand_min: string | null;
+  demand_max: string | null;
+  months: string[];
+  years: number[];
+}
+
 export interface AppConfig {
   language: 'es' | 'en' | 'de' | 'fr' | 'it' | 'nl' | 'pl';
   temperature_unit: 'c' | 'f';

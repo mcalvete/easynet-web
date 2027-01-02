@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CurrentState,
   DailyEnergy,
   DemandHistoryPoint,
   EquipmentSettings,
+  HistoryRange,
   HistoryPoint,
   YearlyEnergy,
   getJson,
@@ -42,15 +43,29 @@ export function HistoryView({ language }: { language: Language }) {
     [language],
   );
   const [day, setDay] = useState(todayIso);
+  const [demandDay, setDemandDay] = useState(todayIso);
   const [month, setMonth] = useState(currentMonth);
   const [year, setYear] = useState(() => new Date().getFullYear());
+  const ranges = useQuery({
+    queryKey: ['history-range'],
+    queryFn: () => getJson<HistoryRange>('/api/history/range'),
+  });
+  const availableYears = ranges.data?.years ?? [];
+  const dailyMin = ranges.data?.daily_min ?? todayIso();
+  const dailyMax = ranges.data?.daily_max ?? todayIso();
+  const demandMin = ranges.data?.demand_min ?? todayIso();
+  const demandMax = ranges.data?.demand_max ?? todayIso();
+  const availableMonths = ranges.data?.months ?? [];
+  const selectedMonthMin = availableMonths[0] ?? currentMonth();
+  const selectedMonthMax = availableMonths.at(-1) ?? currentMonth();
   const daily = useQuery({
     queryKey: ['history-day', day],
     queryFn: () => getJson<HistoryPoint[]>(`/api/history/daily?day=${day}`),
   });
   const demandHistory = useQuery({
-    queryKey: ['history-demands', day],
-    queryFn: () => getJson<DemandHistoryPoint[]>(`/api/history/demands?day=${day}`),
+    queryKey: ['history-demands', demandDay],
+    queryFn: () =>
+      getJson<DemandHistoryPoint[]>(`/api/history/demands?day=${demandDay}`),
   });
   const state = useQuery({
     queryKey: ['state'],
@@ -75,6 +90,34 @@ export function HistoryView({ language }: { language: Language }) {
     queryFn: () => getJson<YearlyEnergy>(`/api/history/year?year=${year}`),
   });
 
+  useEffect(() => {
+    if (availableYears.length > 0 && !availableYears.includes(year)) {
+      setYear(availableYears.at(-1)!);
+    }
+    if (day < dailyMin || day > dailyMax) setDay(dailyMax);
+    if (demandDay < demandMin || demandDay > demandMax) setDemandDay(demandMax);
+    if (
+      month < selectedMonthMin ||
+      month > selectedMonthMax ||
+      !availableMonths.includes(month)
+    ) {
+      setMonth(selectedMonthMax);
+    }
+  }, [
+    availableYears,
+    year,
+    day,
+    demandDay,
+    dailyMin,
+    dailyMax,
+    demandMin,
+    demandMax,
+    month,
+    availableMonths,
+    selectedMonthMin,
+    selectedMonthMax,
+  ]);
+
   // Only these values, so that the periodic state refresh does not redraw the demand
   // chart and reset the user's zoom.
   const dhwEnabled = state.data?.dhw_enabled ?? false;
@@ -95,9 +138,16 @@ export function HistoryView({ language }: { language: Language }) {
       pool: poolEnabled,
       groups: configuredGroups ? configuredGroups.split(',').map(Number) : [],
     };
-    return demandOption(history, daily.data ?? [], demandRows(history, enabled, t), t);
+    return demandOption(
+      history,
+      demandDay === day ? daily.data ?? [] : [],
+      demandRows(history, enabled, t),
+      t,
+    );
   }, [
     daily.data,
+    demandDay,
+    day,
     demandHistory.data,
     dhwEnabled,
     heatingEnabled,
@@ -125,9 +175,13 @@ export function HistoryView({ language }: { language: Language }) {
           <LocalizedDateInput
             label={t('day')}
             value={day}
-            max={todayIso()}
+            min={dailyMin}
+            max={dailyMax}
             language={language}
-            onChange={setDay}
+            onChange={(value) => {
+              setDay(value);
+              if (value >= demandMin && value <= demandMax) setDemandDay(value);
+            }}
           />
         </div>
         {daily.isError ? (
@@ -146,10 +200,14 @@ export function HistoryView({ language }: { language: Language }) {
           </div>
           <LocalizedDateInput
             label={t('day')}
-            value={day}
-            max={todayIso()}
+            value={demandDay}
+            min={demandMin}
+            max={demandMax}
             language={language}
-            onChange={setDay}
+            onChange={(value) => {
+              setDemandDay(value);
+              if (value >= dailyMin && value <= dailyMax) setDay(value);
+            }}
           />
         </div>
         {demandHistory.isError ? (
@@ -169,7 +227,8 @@ export function HistoryView({ language }: { language: Language }) {
           <LocalizedDateInput
             label={t('month')}
             value={month}
-            max={currentMonth()}
+            min={selectedMonthMin}
+            max={selectedMonthMax}
             language={language}
             type="month"
             onChange={setMonth}
@@ -191,13 +250,16 @@ export function HistoryView({ language }: { language: Language }) {
           </div>
           <label>
             {t('year')}
-            <input
-              type="number"
-              min="2000"
-              max={new Date().getFullYear()}
+            <select
               value={year}
               onChange={(event) => setYear(Number(event.target.value))}
-            />
+            >
+              {[...availableYears].reverse().map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         {yearly.isError ? (

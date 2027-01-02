@@ -281,6 +281,70 @@ def history_daily(
     return result
 
 
+@app.get("/api/history/range", response_model=dict[str, object])
+def history_range() -> dict[str, object]:
+    device_id = database.get_first_device_id()
+    if device_id is None:
+        return {
+            "daily_min": None,
+            "daily_max": None,
+            "demand_min": None,
+            "demand_max": None,
+            "months": [],
+            "years": [],
+        }
+    with database.connect() as connection:
+        daily = connection.execute(
+            """
+            SELECT min(recorded_at) AS minimum, max(recorded_at) AS maximum
+            FROM history_samples
+            WHERE device_id = ?
+            """,
+            (device_id,),
+        ).fetchone()
+        demand = connection.execute(
+            """
+            SELECT min(observed_at) AS minimum, max(observed_at) AS maximum
+            FROM demand_history
+            WHERE device_id = ?
+            """,
+            (device_id,),
+        ).fetchone()
+        months = connection.execute(
+            """
+            SELECT DISTINCT substr(day, 1, 7) AS month
+            FROM daily_energy
+            WHERE device_id = ?
+            ORDER BY month
+            """,
+            (device_id,),
+        ).fetchall()
+        native_years = connection.execute(
+            """
+            SELECT DISTINCT year
+            FROM native_monthly_energy
+            WHERE device_id = ?
+              AND (
+                  dhw_kwh + heating_kwh + pool_kwh + cooling_kwh +
+                  passive_cooling_kwh + electric_kwh
+              ) > 0
+            ORDER BY year
+            """,
+            (device_id,),
+        ).fetchall()
+    month_values = [row["month"] for row in months]
+    years = {int(month[:4]) for month in month_values}
+    years.update(int(row["year"]) for row in native_years)
+    return {
+        "daily_min": daily["minimum"][:10] if daily["minimum"] else None,
+        "daily_max": daily["maximum"][:10] if daily["maximum"] else None,
+        "demand_min": demand["minimum"][:10] if demand["minimum"] else None,
+        "demand_max": demand["maximum"][:10] if demand["maximum"] else None,
+        "months": month_values,
+        "years": sorted(years),
+    }
+
+
 @app.get("/api/history/demands", response_model=list[DemandHistoryPoint])
 def history_demands(day: date) -> list[DemandHistoryPoint]:
     device_id = database.get_first_device_id()

@@ -12,6 +12,7 @@ function isoMonth(date: Date): string {
 
 export function LocalizedDateInput({
   value,
+  min,
   max,
   onChange,
   language,
@@ -19,6 +20,7 @@ export function LocalizedDateInput({
   type = 'date',
 }: {
   value: string;
+  min?: string;
   max: string;
   onChange: (value: string) => void;
   language: Language;
@@ -77,14 +79,19 @@ export function LocalizedDateInput({
     [locale],
   );
 
-  const maximum = type === 'month' ? new Date(`${max}-01T12:00:00`) : new Date(`${max}T12:00:00`);
+  const maximum = type === 'month' ? new Date(`${max}-01T00:00:00`) : new Date(`${max}T00:00:00`);
+  const minimum = min
+    ? type === 'month'
+      ? new Date(`${min}-01T00:00:00`)
+      : new Date(`${min}T00:00:00`)
+    : new Date(2000, 0, 1);
   const firstDay = new Date(view.getFullYear(), view.getMonth(), 1);
   const mondayOffset = (firstDay.getDay() + 6) % 7;
   const days = Array.from({ length: 42 }, (_, index) => {
     return new Date(view.getFullYear(), view.getMonth(), 1 - mondayOffset + index);
   });
   const sameMonth = (date: Date) => date.getMonth() === view.getMonth();
-  const disabled = (date: Date) => date > maximum;
+  const disabled = (date: Date) => date < minimum || date > maximum;
   const selectedDate = isoDate(selected);
 
   const select = (next: Date) => {
@@ -106,7 +113,7 @@ export function LocalizedDateInput({
         }}
       >
         <span>{normalizedDisplay}</span>
-        <span aria-hidden="true">▾</span>
+        <span className="selector-arrow" aria-hidden="true" />
       </button>
       {open && (
         <div className="date-popover" role="dialog" aria-label={label}>
@@ -114,6 +121,11 @@ export function LocalizedDateInput({
             <button
               type="button"
               aria-label="Previous"
+              disabled={
+                type === 'month'
+                  ? view.getFullYear() <= minimum.getFullYear()
+                  : new Date(view.getFullYear(), view.getMonth(), 0) < minimum
+              }
               onClick={() =>
                 setView(
                   new Date(
@@ -166,7 +178,7 @@ export function LocalizedDateInput({
                     className={selectedMonth ? 'selected' : ''}
                     type="button"
                     key={month}
-                    disabled={candidate > maximum}
+                    disabled={candidate < minimum || candidate > maximum}
                     onClick={() => select(candidate)}
                   >
                     {month}
