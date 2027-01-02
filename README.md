@@ -1,15 +1,18 @@
 # Easynet Web
 
 A modern, local web interface for monitoring an Ecoforest heat pump through
-EasyNet, with an explicitly confirmed editing mode for supported user
-settings.
+EasyNet, with guarded editing for supported equipment settings.
 
 Use it to:
 
 - view current power, COP, temperatures, pressures, demands, and alarms;
 - record demand activity together with electrical power once per minute;
+- capture native daily energy counters around midnight for exact daily totals;
 - keep history beyond EasyNet's short retention period;
 - view daily, monthly, and annual energy charts;
+- limit date, month, and year selectors to ranges that contain data;
+- refresh the active screen by pull-to-refresh or by tapping the Easynet logo;
+- change supported settings, reset alarms, and synchronize the pump clock;
 - use the interface from a phone with a responsive PWA;
 - choose among seven languages and Celsius/Fahrenheit.
 
@@ -50,18 +53,27 @@ Use it to:
 
 [![Support this project on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/mcalve)
 
-## Local access and safe editing
+## Access and safe editing
 
-The dashboard starts in read-only mode. Settings are changed only after the
-user enters editing mode, reviews the old and new values, and confirms the
-write. EasyNet changes are limited to a strict whitelist, serialized with
-reads, re-read after application, and recorded in an audit table.
+The main screens monitor EasyNet, but the application is not read-only. The
+Settings area supports an explicitly enabled editing mode for whitelisted
+values. Before writing, the user reviews old and new values and confirms the
+change. Writes are serialized with reads, verified by reading EasyNet back,
+and recorded in an audit table.
 
-Do not expose EasyNet itself to the Internet.
+Supported operations include application preferences, system mode, heating,
+DHW, cooling, pool, schedules, alarm reset, and clock synchronization. Cooling
+and pool controls are shown as unavailable when EasyNet reports that the
+feature is not present in the installation.
 
-The application has no login of its own, so anyone who can reach it can change
-those settings. Enable the optional
-[password protection](deploy/README.md#password-protection-optional).
+Do not expose EasyNet itself or this application directly to the Internet. The
+recommended remote-access model is a private VPN such as WireGuard. The local
+path remains direct for clients on the trusted network.
+
+The application backend has no separate login. Anyone who can reach it can view
+data and enter the guarded editing flow, so protect the Caddy endpoint with the
+optional [password protection](deploy/README.md#password-protection-optional)
+when the trusted network or VPN is shared.
 
 ## Requirements
 
@@ -137,11 +149,20 @@ EASYNET_HTTPS_ADDRESS=YOUR_RASPBERRY_IP
 DATABASE_PATH=/var/lib/easynet-web/easynet.db
 API_HOST=127.0.0.1
 API_PORT=8000
+COLLECT_INTERVAL_SECONDS=60
+ROLLOVER_INTERVAL_SECONDS=10
+HISTORY_INTERVAL_SECONDS=300
+EASYNET_VERIFY_TLS=false
 ```
 
 - `EASYNET_HOST`: the EasyNet URL, with an IP or host name. It applies unless
   another private IP is saved in the application settings.
 - `EASYNET_HTTPS_ADDRESS`: the Raspberry Pi/private IP that clients will open.
+- `COLLECT_INTERVAL_SECONDS`: normal state and demand capture interval.
+- `ROLLOVER_INTERVAL_SECONDS`: faster native energy-counter capture between
+  23:55 and 00:05.
+- `HISTORY_INTERVAL_SECONDS`: interval for importing EasyNet CSV history and
+  annual/monthly energy counters.
 
 Most EasyNet installations accept unauthenticated local reads. If yours
 requires authentication, also configure `EASYNET_USERNAME` and
@@ -244,15 +265,43 @@ sudo curl \
 - Daily consumption/production, monthly charts, and annual summaries.
 - Long-term history beyond EasyNet's approximately three-month retention.
 - Data-quality handling for gaps and daylight-saving transitions.
+- Daily demand/power history for ACS, heating, cooling, pool, and configured
+  heating/cooling groups.
+- Exact native daily energy totals when the Raspberry captures EasyNet's
+  midnight rollover.
+- Monthly reconciliation against EasyNet's native counters for older days;
+  the current day uses the native daily counters.
+- Date/month selectors restricted to available ranges and a year dropdown.
 - English, Spanish, German, French, Italian, Dutch, and Polish.
 - Celsius/Fahrenheit.
 - Responsive mobile/desktop interface and PWA.
-- Daily consistent SQLite backups.
+- Pull-to-refresh without leaving the current screen.
+- Consistent daily SQLite backups with encrypted-copy retention.
+
+## Energy accuracy
+
+EasyNet exposes different data sources, and the interface keeps that
+distinction:
+
+- The **current-day counter** comes from EasyNet's daily energy block.
+- The **monthly/yearly totals** come from EasyNet's native accumulated blocks.
+- The minute-level demand/power graph comes from direct state readings.
+- Older daily bars are estimates integrated from EasyNet's 5-minute CSV
+  history. They preserve the daily shape but are reconciled so their sum matches
+  the official monthly counter.
+- From the first successfully captured midnight rollover onward, closed days
+  are marked exact and retain EasyNet's native daily totals instead of CSV
+  estimates.
+
+Consequently, historical individual-day values can remain estimated, while
+monthly totals are aligned with EasyNet. A current-day total is not permanently
+exact until the midnight rollover has been captured.
 
 ## Backups
 
 The timer stores local backups in `/var/lib/easynet-web/backups` and retains 14
-days.
+days. Encrypted files such as `*.sqlite3.enc` in the same directory are subject
+to the same retention. Configure any off-site upload separately.
 
 Create one manually:
 
@@ -260,8 +309,9 @@ Create one manually:
 sudo systemctl start easynet-backup.service
 ```
 
-Do not copy the active database directly. Any encrypted or off-site transfer
-procedure is intentionally kept outside this public repository.
+Do not copy the active database directly. The backup service uses SQLite's
+online backup API to produce a consistent file while the application is
+running.
 
 ## HTTPS by local hostname
 
@@ -334,9 +384,10 @@ converted to valid-looking values.
 ## Safety and disclaimer
 
 This is an unofficial project and is not affiliated with or supported by
-Ecoforest. EasyNet writes are limited to documented user settings, but changing
-machine operation can affect comfort and safety. Use at your own risk and
-consult your installer for machine alarms or unexpected operation.
+Ecoforest. Writes are limited to the supported whitelist and require explicit
+confirmation, but changing machine operation can affect comfort and safety.
+Use at your own risk and consult your installer for machine alarms or
+unexpected operation.
 
 Ecoforest and ecoGEO are trademarks of their respective owners.
 

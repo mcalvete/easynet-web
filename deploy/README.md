@@ -76,12 +76,21 @@ Set at least:
 EASYNET_HOST=https://YOUR_EASYNET_HOST
 EASYNET_HTTPS_ADDRESS=YOUR_EASYNET_WEB_HOST_OR_IP
 DATABASE_PATH=/var/lib/easynet-web/easynet.db
+COLLECT_INTERVAL_SECONDS=60
+ROLLOVER_INTERVAL_SECONDS=10
+HISTORY_INTERVAL_SECONDS=300
 API_HOST=127.0.0.1
 API_PORT=8000
 ```
 
 `EASYNET_USERNAME` and `EASYNET_PASSWORD` are optional. Add them only when the
 installed EasyNet firmware requires authentication.
+
+The normal collector captures state and demand activity every minute. During
+the midnight rollover window, `ROLLOVER_INTERVAL_SECONDS` controls a more
+frequent read of EasyNet's native daily counter so closed-day values can be
+stored exactly. `HISTORY_INTERVAL_SECONDS` controls CSV backfill and native
+monthly/yearly energy refreshes.
 
 ## 4. Install systemd services
 
@@ -179,9 +188,10 @@ publish EasyNet credentials or Caddy's private key.
 
 ## Password protection (optional)
 
-The application has no login of its own: without this step, anyone who can
-reach it can read data and change heat pump settings. To require a password,
-let Caddy ask for it.
+The backend has no separate login. Guarded writes still require review and
+confirmation, but without this step anyone who can reach the application can
+view data and enter its editing flow. To require authentication, let Caddy ask
+for it.
 
 Install the current Caddyfile (`Caddyfile` or `Caddyfile.http`, whichever you
 use), then run the script, which asks for a user name and a password:
@@ -227,8 +237,10 @@ menu after the CA is trusted.
 ## Backups
 
 The timer creates a consistent local SQLite backup every day and retains 14
-days. Encrypted copies named `*.sqlite3.enc` in the same directory, such as
-those left by an off-site upload step, expire in the same way. Test one manually:
+days. The backup uses SQLite's online backup API, so it is safe to run while
+Easynet Web is collecting data. Encrypted copies named `*.sqlite3.enc` in the
+same directory, such as those left by an off-site upload step, expire in the
+same way. Test one manually:
 
 ```bash
 sudo systemctl start easynet-backup.service
