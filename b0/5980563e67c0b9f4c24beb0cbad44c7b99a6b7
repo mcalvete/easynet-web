@@ -1,0 +1,24 @@
+backend/easynet_web/api.py
+  h_bea9d369a75f76 284-347
+frontend/src/api.ts
+  h_bea9d369a75f76 88-96
+frontend/src/components/HistoryView.tsx
+  h_bea9d369a75f76 1,8,46,49-60,66-68,93-120,141-146,149-150,178-179,181-184,203-205,207-210,230-231,253,256-262
+frontend/src/components/LocalizedDateInput.tsx
+  h_bea9d369a75f76 15,23,82-87,94,116,124-128,181
+frontend/src/components/TemperatureView.tsx
+  h_bea9d369a75f76 4,41-46,173-174
+frontend/src/styles.css
+  h_bea9d369a75f76 38-48,658-659,663,666-680,691,1138-1144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b05980563e67c0b9f4c24beb0cbad44c7b99a6b7",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
