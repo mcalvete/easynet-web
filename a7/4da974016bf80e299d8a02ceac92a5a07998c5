@@ -1,0 +1,26 @@
+backend/easynet_web/api.py
+  h_bea9d369a75f76 29,326,345-354,377-394,396-406,410-417,419-427
+backend/easynet_web/collector.py
+  h_bea9d369a75f76 27,58,62-66,80-82,127-152
+backend/easynet_web/config.py
+  h_bea9d369a75f76 20
+backend/easynet_web/database.py
+  h_bea9d369a75f76 5,8,86-98,240-283,295-345
+backend/easynet_web/easynet/decoder.py
+  h_bea9d369a75f76 188-201
+backend/easynet_web/models.py
+  h_bea9d369a75f76 14
+backend/tests/test_storage.py
+  h_bea9d369a75f76 178-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a74da974016bf80e299d8a02ceac92a5a07998c5",
+  "prompts": {},
+  "humans": {
+    "h_bea9d369a75f76": {
+      "author": "Martín Calvete Iglesias <mcalvete@users.noreply.github.com>"
+    }
+  }
+}
