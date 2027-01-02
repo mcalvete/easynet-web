@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from easynet_web import api
-from easynet_web.api import _energy_performance
+from easynet_web.api import _energy_performance, _reconcile_energy_values
 from easynet_web.collector import Collector
 from easynet_web.config import Settings
 from easynet_web.database import Database
@@ -19,6 +19,7 @@ from easynet_web.models import (
     Alarm,
     AppConfig,
     CurrentState,
+    DailyEnergy,
     DataFreshness,
     EnergyReading,
     PowerReading,
@@ -139,6 +140,39 @@ def test_daily_energy_offset_tracks_native_counter_reset(tmp_path: Path) -> None
     database.save_current_state(device_id, after)
 
     assert database.get_daily_energy_offset(device_id, "2026-12-31") == 8.6
+
+
+def test_daily_values_reconcile_to_native_month_total() -> None:
+    days = [
+        DailyEnergy(
+            day="2027-01-01",
+            electric_kwh=15.254,
+            heating_kwh=100.742,
+            cooling_kwh=0,
+            expected_samples=288,
+            received_samples=288,
+            quality="estimated",
+        ),
+        DailyEnergy(
+            day="2027-01-02",
+            electric_kwh=9.6,
+            heating_kwh=61.088,
+            cooling_kwh=0,
+            expected_samples=288,
+            received_samples=191,
+            quality="estimated",
+        ),
+    ]
+
+    _reconcile_energy_values(
+        days,
+        electric_target=15.5,
+        heating_target=101.7,
+        cooling_target=0,
+    )
+
+    assert round(sum(day.electric_kwh for day in days), 3) == 15.5
+    assert round(sum(day.heating_kwh for day in days), 3) == 101.7
 
 
 @pytest.mark.asyncio

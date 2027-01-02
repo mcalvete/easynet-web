@@ -213,18 +213,28 @@ def state() -> CurrentState:
         raise HTTPException(status_code=503, detail="No current Easynet reading is available")
     if device_id is not None:
         offset = database.get_daily_energy_offset(device_id, date.today().isoformat())
+        effective_today = round(value.energy.today_kwh + offset, 3)
         if offset > 0:
             value = value.model_copy(
                 update={
                     "energy": value.energy.model_copy(
                         update={
-                            "today_kwh": round(
-                                value.energy.today_kwh + offset, 3
-                            )
+                            "today_kwh": effective_today
                         }
                     )
                 }
             )
+        value = value.model_copy(
+            update={
+                "energy": value.energy.model_copy(
+                    update={
+                        "month_kwh": round(
+                            value.energy.month_kwh + effective_today, 3
+                        )
+                    }
+                )
+            }
+        )
     if (datetime.now() - value.observed_at).total_seconds() > settings.collect_interval_seconds * 3:
         value = value.model_copy(update={"freshness": DataFreshness.stale})
     return value
@@ -311,6 +321,7 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
         raise HTTPException(status_code=422, detail="month must be between 1 and 12")
     device_id = database.get_first_device_id()
     days: list[DailyEnergy] = []
+    native_row = None
     if device_id is not None:
         with database.connect() as connection:
             rows = connection.execute(
@@ -321,6 +332,14 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
                 """,
                 (device_id, f"{year:04d}-{month:02d}"),
             ).fetchall()
+            native_row = connection.execute(
+                """
+                SELECT *
+                FROM native_monthly_energy
+                WHERE device_id = ? AND year = ? AND month = ?
+                """,
+                (device_id, year, month),
+            ).fetchone()
         days = [
             DailyEnergy(
                 day=row["day"],
@@ -333,7 +352,75 @@ def history_month(year: int, month: int) -> MonthlyEnergy:
             )
             for row in rows
         ]
+        if native_row is not None:
+            today = date.today()
+            current_day = (
+                today.day if today.year == year and today.month == month else None
+            )
+            completed_days = [
+                day
+                for day in days
+                if current_day is None or day.day.day < current_day
+            ]
+            _reconcile_energy_values(
+                completed_days,
+                electric_target=float(native_row["electric_kwh"]),
+                heating_target=float(
+                    native_row["dhw_kwh"]
+                    + native_row["heating_kwh"]
+                    + native_row["pool_kwh"]
+                ),
+                cooling_target=float(
+                    native_row["cooling_kwh"] + native_row["passive_cooling_kwh"]
+                ),
+            )
+            if current_day is not None:
+                state = database.get_current_state(device_id)
+                if state is not None:
+                    offset = database.get_daily_energy_offset(
+                        device_id, today.isoformat()
+                    )
+                    for day in days:
+                        if day.day == today:
+                            current_electric = round(
+                                state.energy.today_kwh + offset, 3
+                            )
+                            day.electric_kwh = current_electric
+                            day.heating_kwh = round(
+                                state.energy.today_dhw_kwh
+                                + state.energy.today_heating_kwh
+                                + state.energy.today_pool_kwh,
+                                3,
+                            )
+                            day.cooling_kwh = state.energy.today_cooling_kwh
     return MonthlyEnergy(year=year, month=month, days=days)
+
+
+def _reconcile_energy_values(
+    days: list[DailyEnergy],
+    *,
+    electric_target: float,
+    heating_target: float,
+    cooling_target: float,
+) -> None:
+    for attribute, target in (
+        ("electric_kwh", electric_target),
+        ("heating_kwh", heating_target),
+        ("cooling_kwh", cooling_target),
+    ):
+        estimated = sum(getattr(day, attribute) for day in days)
+        if estimated <= 0 or target <= 0:
+            continue
+        scale = target / estimated
+        reconciled = 0.0
+        for index, day in enumerate(days):
+            value = (
+                round(target - reconciled, 3)
+                if index == len(days) - 1
+                else round(getattr(day, attribute) * scale, 3)
+            )
+            setattr(day, attribute, value)
+            reconciled = round(reconciled + value, 3)
 
 
 @app.get("/api/history/year", response_model=YearlyEnergy)
@@ -417,6 +504,42 @@ def history_year(year: int) -> YearlyEnergy:
                     "source": "easynet",
                 }
             )
+            if (
+                year == date.today().year
+                and int(row["month"]) == date.today().month
+                and device_id is not None
+            ):
+                current_state = database.get_current_state(device_id)
+                if current_state is not None:
+                    offset = database.get_daily_energy_offset(
+                        device_id, date.today().isoformat()
+                    )
+                    aggregate["electric_kwh"] = round(
+                        aggregate["electric_kwh"]
+                        + current_state.energy.today_kwh
+                        + offset,
+                        3,
+                    )
+                    aggregate["dhw_kwh"] = round(
+                        aggregate["dhw_kwh"] + current_state.energy.today_dhw_kwh,
+                        3,
+                    )
+                    aggregate["heating_kwh"] = round(
+                        aggregate["heating_kwh"]
+                        + current_state.energy.today_heating_kwh,
+                        3,
+                    )
+                    aggregate["pool_kwh"] = round(
+                        aggregate["pool_kwh"] + current_state.energy.today_pool_kwh,
+                        3,
+                    )
+                    aggregate["cooling_kwh"] = round(
+                        aggregate["cooling_kwh"]
+                        + current_state.energy.today_cooling_kwh,
+                        3,
+                    )
+                    aggregate.pop("spf", None)
+                    aggregate.pop("spfg", None)
     for value in monthly_values.values():
         value.setdefault("dhw_kwh", 0.0)
         value.setdefault("pool_kwh", 0.0)

@@ -27,6 +27,10 @@ class PowerReading(BaseModel):
 class EnergyReading(BaseModel):
     today_kwh: float
     month_kwh: float
+    today_dhw_kwh: float = 0.0
+    today_heating_kwh: float = 0.0
+    today_pool_kwh: float = 0.0
+    today_cooling_kwh: float = 0.0
 
 
 class Alarm(BaseModel):

@@ -171,6 +171,14 @@ def decode_state(
         energy=EnergyReading(
             today_kwh=_energy_to_kwh(today_fields, "D", include_pumps),
             month_kwh=_energy_to_kwh(month_fields, "M", include_pumps),
+            today_dhw_kwh=_energy_fields_to_kwh(today_fields, ("DA",), "DAU"),
+            today_heating_kwh=_energy_fields_to_kwh(
+                today_fields, ("DH",), "DAU"
+            ),
+            today_pool_kwh=_energy_fields_to_kwh(today_fields, ("DP",), "DAU"),
+            today_cooling_kwh=_energy_fields_to_kwh(
+                today_fields, ("DAC", "DPC"), "DAU"
+            ),
         ),
         alarm=Alarm(code=None if alarm_code in {"", "N"} else alarm_code),
         freshness=DataFreshness.live,
@@ -216,6 +224,22 @@ def decode_demand_snapshot(
             parse_int16(_block_value(demands, 11 + index, f"group {index + 1} demand"))
             for index in range(5)
         ],
+    )
+
+
+def _energy_fields_to_kwh(
+    fields: dict[str, str],
+    field_names: tuple[str, ...],
+    units_field: str,
+) -> float:
+    units = int(parse_analog(_required(fields, units_field)))
+    multiplier = {0: 0.001, 1: 0.001, 2: 1, 3: 1000}.get(units)
+    if multiplier is None:
+        raise DecodeError(f"Unsupported energy unit: {units}")
+    return round(
+        sum(parse_analog(_required(fields, field)) for field in field_names)
+        * multiplier,
+        3,
     )
 
 
